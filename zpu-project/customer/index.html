@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ZPU Computers PH | Computer Parts & Accessories</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+
+<header>
+  <div class="logo" data-page-link="home">
+    <div class="logo-icon">ZP</div>
+    <div><strong>ZPU Computers PH</strong><small>Computer Parts & Accessories</small></div>
+  </div>
+
+  <div class="header-actions">
+    <button class="soft-button" data-page-link="account" title="Account">👤</button>
+    <button class="soft-button" data-page-link="cart">🛒 Cart (<span id="cart-count">0</span>)</button>
+  </div>
+</header>
+
+<main class="container">
+
+  <!-- HOME -->
+  <section class="page active" id="home-page">
+    <div class="hero">
+      <div class="hero-content">
+        <div class="eyebrow">WELCOME TO ZPU COMPUTERS PH</div>
+        <h1>Build better.<br>Work faster.</h1>
+        <p>Find reliable computer components, peripherals, and complete systems for study, work, and play.</p>
+        <form class="search-box" id="hero-search">
+          <span>⌕</span>
+          <input id="hero-search-input" type="search" placeholder="Search by product, brand, model, or specification">
+          <button class="primary-button">Search products</button>
+        </form>
+      </div>
+    </div>
+
+    <section class="section">
+      <div class="section-heading">
+        <div class="eyebrow">SHOP BY CATEGORY</div>
+        <h2>What are you building?</h2>
+        <p>Choose a category to view its available products.</p>
+      </div>
+      <div class="category-grid">
+        <article class="category-card" data-category-link="Computer Components">
+          <div class="category-icon">⚙️</div><h3>Computer Components</h3>
+          <p>Processors, motherboards, RAM, graphics cards, and storage drives.</p>
+          <span>Explore components →</span>
+        </article>
+        <article class="category-card" data-category-link="Peripherals and Accessories">
+          <div class="category-icon">⌨️</div><h3>Peripherals and Accessories</h3>
+          <p>Keyboards, mice, headsets, webcams, and other accessories.</p>
+          <span>Explore peripherals →</span>
+        </article>
+        <article class="category-card" data-category-link="Computer Systems">
+          <div class="category-icon">🖥️</div><h3>Computer Systems</h3>
+          <p>Desktop computers, gaming PCs, laptops, and computer bundles.</p>
+          <span>Explore systems →</span>
+        </article>
+        <article class="category-card" data-page-link="builder">
+          <div class="category-icon">🛠️</div><h3>Custom PC Builder</h3>
+          <p>Choose a part for each slot and watch your total update as you build.</p>
+          <span>Start building →</span>
+        </article>
+      </div>
+    </section>
+
+    <section class="section" style="padding-top:30px">
+      <div class="section-heading">
+        <div class="eyebrow">FEATURED</div>
+        <h2>Popular picks</h2>
+      </div>
+      <div class="product-grid" id="featured-grid"></div>
+    </section>
+  </section>
+
+  <!-- CATALOG -->
+  <section class="page" id="catalog-page">
+    <button class="back-button" data-page-link="home">← Back</button>
+
+    <div class="catalog-heading">
+      <div>
+        <div class="eyebrow">PRODUCT CATALOG</div>
+        <h1 id="catalog-title">Computer Components</h1>
+        <p id="catalog-description"></p>
+      </div>
+      <form class="catalog-search" id="catalog-search">
+        <input id="catalog-search-input" type="search" placeholder="Search catalog">
+        <button>Search</button>
+      </form>
+    </div>
+
+    <div class="catalog-layout">
+      <aside class="filters">
+        <h3>Refine results</h3>
+        <div class="filter-group">
+          <h4>Subcategory</h4>
+          <div id="subcategory-filters"></div>
+        </div>
+        <div class="filter-group">
+          <h4>Availability</h4>
+          <label class="filter-option">
+            <input type="checkbox" id="stock-filter">
+            <span>In stock only</span>
+            <em id="stock-count"></em>
+          </label>
+        </div>
+        <button class="text-button" id="clear-filters">Clear filters</button>
+      </aside>
+
+      <div>
+        <div class="results-top">
+          <div>
+            <h2 id="results-title">Computer Components</h2>
+            <p id="results-count">0 products</p>
+          </div>
+          <div class="sort-control">
+            <label for="sort-select">Sort by</label>
+            <select id="sort-select">
+              <option value="recommended">Recommended</option>
+              <option value="low">Price: Low to High</option>
+              <option value="high">Price: High to Low</option>
+              <option value="name">Name</option>
+            </select>
+          </div>
+        </div>
+        <div class="product-grid" id="catalog-grid"></div>
+        <div class="no-results" id="no-results" hidden>
+          <h3>No products found</h3>
+          <p>Try changing your search or filters.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- PC BUILDER -->
+  <section class="page" id="builder-page">
+    <button class="back-button" data-page-link="home">← Back to home</button>
+
+    <div class="bld-head">
+      <div class="eyebrow">CUSTOM PC BUILDER</div>
+      <h1>Build your dream PC</h1>
+      <p>Choose a part for each slot, or search any part or category and add it in one click.</p>
+    </div>
+
+    <div class="bld-quick">
+      <div class="bld-quick-box">
+        <span>🔍</span>
+        <input id="bld-quick-input" type="search" placeholder="Search parts or categories: 32GB, NVMe, 750W, 144Hz, GPU, case..." autocomplete="off">
+      </div>
+      <div class="bld-cats" id="bld-quick-cats"></div>
+      <div class="bld-quick-results" id="bld-quick-results"></div>
+    </div>
+
+    <div class="bld-layout">
+      <div>
+        <div class="bld-group"><h2>Core components</h2><span id="bld-progress-text">0 of 8 chosen</span></div>
+        <div class="bld-rows" id="bld-core"></div>
+
+        <div class="bld-group"><h2>Peripherals</h2><span>Optional</span></div>
+        <div class="bld-rows" id="bld-extra"></div>
+      </div>
+
+      <aside class="bld-summary soft-panel">
+        <h2>Your build</h2>
+        <div class="bld-bar"><i id="bld-bar"></i></div>
+        <p class="bld-note" id="bld-note"></p>
+        <div id="bld-list"></div>
+        <div class="summary-row summary-total"><span>Total</span><span id="bld-total">₱0</span></div>
+        <button class="primary-button full-button" id="bld-add">Add build to cart</button>
+        <button class="soft-button full-button" id="bld-clear">Clear build</button>
+      </aside>
+    </div>
+
+    <dialog id="bld-picker" class="bld-dialog">
+      <div class="bld-picker-head">
+        <div>
+          <h2 id="bld-picker-title">Choose a part</h2>
+          <p id="bld-picker-count"></p>
+        </div>
+        <button class="dialog-close" id="bld-picker-close" aria-label="Close">×</button>
+      </div>
+      <div class="bld-picker-tools">
+        <input id="bld-picker-search" type="search" placeholder="Search..." autocomplete="off">
+        <select id="bld-picker-sort" aria-label="Sort products">
+          <option value="recommended">Recommended</option>
+          <option value="low">Price: low to high</option>
+          <option value="high">Price: high to low</option>
+          <option value="name">Name</option>
+        </select>
+      </div>
+      <div class="bld-chips" id="bld-picker-brands"></div>
+      <div class="bld-picker-list" id="bld-picker-list"></div>
+    </dialog>
+  </section>
+
+  <!-- CART -->
+  <section class="page cart-page" id="cart-page">
+    <button class="back-button" data-page-link="home">← Back</button>
+    <div class="eyebrow" id="cart-eyebrow">0 ITEMS</div>
+    <h1 class="cart-heading">Your cart</h1>
+    <div id="cart-content"></div>
+  </section>
+
+  <!-- ACCOUNT -->
+  <section class="page" id="account-page">
+    <div class="account-wrap">
+      <button class="back-button" data-page-link="home">← Back</button>
+      <div class="account-card">
+        <div class="eyebrow">CUSTOMER ACCOUNT</div>
+        <h1 id="account-title">Sign in</h1>
+        <p id="account-description">Access your profile and order history.</p>
+
+        <form id="account-form">
+          <div class="form-field" id="name-field" hidden>
+            <label>Full name</label>
+            <input name="name" type="text" placeholder="Enter your full name">
+          </div>
+          <div class="form-field" id="mobile-field" hidden>
+            <label>Mobile number</label>
+            <input name="mobile" type="tel" inputmode="numeric" placeholder="09XXXXXXXXX">
+          </div>
+          <div class="form-field">
+            <label>Email address</label>
+            <input name="email" type="email" placeholder="Enter your email" required>
+          </div>
+          <div class="form-field">
+            <label>Password</label>
+            <input name="password" type="password" placeholder="Enter your password" required>
+          </div>
+          <button class="primary-button full-button" id="account-submit">Sign in</button>
+        </form>
+
+        <button class="account-switch" id="account-switch" type="button">New customer? Create an account</button>
+        <button class="account-switch" id="signout-button" type="button" hidden>Sign out</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- CHECKOUT -->
+  <section class="page" id="checkout-page">
+    <button class="back-button" data-page-link="cart">← Back to cart</button>
+    <div class="eyebrow">SECURE CHECKOUT</div>
+    <h1 class="cart-heading">Complete your order</h1>
+
+    <div class="checkout-layout">
+      <div class="checkout-card soft-panel">
+        <h2>Delivery information</h2>
+        <form id="checkout-form">
+          <div class="form-field"><label>Full name</label><input name="name" required placeholder="Your full name"></div>
+          <div class="form-field"><label>Email address</label><input name="email" type="email" required placeholder="you@example.com"></div>
+          <div class="form-field"><label>Mobile number</label><input name="phone" type="tel" required placeholder="09XXXXXXXXX"></div>
+          <div class="form-field"><label>Complete delivery address</label><textarea name="address" rows="3" required placeholder="House number, street, barangay, city"></textarea></div>
+
+          <h2 style="margin-top:30px">Payment method</h2>
+          <label class="payment-option"><input type="radio" name="payment" value="Cash on Delivery" checked> Cash on Delivery <span class="pay-hint"></span></label>
+
+          <label class="payment-option"><input type="radio" name="payment" value="Digital Wallet"> Digital Wallet <span class="pay-hint"></span></label>
+          <div class="pay-sub" id="sub-wallet" hidden>
+            <label class="payment-option"><input type="radio" name="wallet" value="GCash" checked> GCash</label>
+            <label class="payment-option"><input type="radio" name="wallet" value="PayMaya"> PayMaya</label>
+          </div>
+
+          <label class="payment-option"><input type="radio" name="payment" value="Bank Transfer"> Bank Transfer <span class="pay-hint"></span></label>
+          <div class="pay-sub" id="sub-bank" hidden>
+            <label class="payment-option"><input type="radio" name="bank" value="BDO" checked> BDO</label>
+            <label class="payment-option"><input type="radio" name="bank" value="BPI"> BPI</label>
+            <label class="payment-option"><input type="radio" name="bank" value="China Bank"> China Bank</label>
+            <label class="payment-option"><input type="radio" name="bank" value="RCBC"> RCBC</label>
+          </div>
+
+          <label class="payment-option"><input type="radio" name="payment" value="Credit Card"> Credit Card <span class="pay-hint"></span></label>
+          <div class="pay-sub" id="sub-credit" hidden>
+            <small style="color:var(--muted)">Card bank</small>
+            <label class="payment-option"><input type="radio" name="ccbank" value="BDO" checked> BDO</label>
+            <label class="payment-option"><input type="radio" name="ccbank" value="BPI"> BPI</label>
+            <label class="payment-option"><input type="radio" name="ccbank" value="RCBC"> RCBC</label>
+            <label class="payment-option"><input type="radio" name="ccbank" value="China Bank"> China Bank</label>
+          </div>
+
+          <label class="payment-option"><input type="radio" name="payment" value="Debit Card"> Debit Card <span class="pay-hint"></span></label>
+          <div class="pay-sub" id="sub-debit" hidden>
+            <small style="color:var(--muted)">Card bank</small>
+            <label class="payment-option"><input type="radio" name="dcbank" value="BDO" checked> BDO</label>
+            <label class="payment-option"><input type="radio" name="dcbank" value="BPI"> BPI</label>
+            <label class="payment-option"><input type="radio" name="dcbank" value="RCBC"> RCBC</label>
+            <label class="payment-option"><input type="radio" name="dcbank" value="China Bank"> China Bank</label>
+          </div>
+
+          <p class="notice"></p>
+          <button class="primary-button full-button" type="submit">Place order</button>
+        </form>
+      </div>
+      <div class="checkout-card soft-panel">
+        <h2>Order summary</h2>
+        <div id="checkout-summary"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CANCELLED ORDERS -->
+  <section class="page cart-page" id="cancelled-page">
+    <button class="back-button" data-page-link="account">← Back to account</button>
+    <div class="eyebrow" id="cancelled-eyebrow">0 ORDERS</div>
+    <h1 class="cart-heading">Cancelled orders</h1>
+    <div id="cancelled-content"></div>
+  </section>
+
+  <!-- SUCCESS -->
+  <section class="page" id="success-page">
+    <div class="success-card soft-panel">
+      <div class="success-icon">✓</div>
+      <div class="eyebrow">ORDER CONFIRMED</div>
+      <h1>Thank you for your order!</h1>
+      <p>Your order has been placed.</p>
+      <p id="order-reference"></p>
+      <button class="primary-button" data-page-link="home">Continue shopping</button>
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  <div class="logo">
+    <div class="logo-icon">ZP</div>
+    <div><strong>ZPU Computers PH</strong><p>Build with confidence.</p></div>
+  </div>
+  <div class="footer-links">
+    <button data-page-link="home">Home</button>
+    <button data-page-link="builder">PC Builder</button>
+    <button data-page-link="account">Account</button>
+    <button data-page-link="cart">Cart</button>
+  </div>
+</footer>
+
+<div class="toast" id="toast"></div>
+
+<dialog id="product-dialog">
+  <button class="dialog-close" id="dialog-close">×</button>
+  <div id="dialog-content"></div>
+</dialog>
+
+<!-- Scripts: Supabase, your keys (shared/config.js), then the store code in the js folder -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="../shared/config.js"></script>
+<script src="js/core.js"></script>
+<script src="js/productart.js"></script>
+<script src="js/appcustomer.js"></script>
+<script src="js/interactive.js"></script>
+</body>
+</html>

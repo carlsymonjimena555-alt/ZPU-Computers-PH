@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ZPU Computers PH</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+ 
+<!-- LOGIN -->
+<main id="login" class="login">
+  <section class="hero">
+    <div class="brand"><span class="logo">ZP</span><div><b>ZPU Computers PH</b><small>Computer Parts &amp; Accessories</small></div></div>
+    <div class="hero-copy">
+      <p class="eyebrow">Management access</p>
+      <h1>Manage better.<br>Work faster.</h1>
+      <p class="lead">Choose the correct portal and sign in to your authorized ZPU Computers PH workspace.</p>
+    </div>
+    <div class="chip"><span class="tick">✓</span><div><b>Role-based navigation</b><small>Admin and Staff accounts receive different management access.</small></div></div>
+  </section>
+  <section class="login-side">
+    <form id="loginForm" class="login-card" autocomplete="off" novalidate>
+      <p class="eyebrow">Authorized access</p>
+      <h2>Sign in to your portal</h2>
+      <p class="muted">Select Admin or Staff to continue</p>
+      <p class="label">Choose portal</p>
+      <div class="portals">
+        <button type="button" class="portal active" data-role="admin"><b>Admin portal</b><small>Full management access</small></button>
+        <button type="button" class="portal" data-role="staff"><b>Staff portal</b><small>Daily operations access</small></button>
+      </div>
+      <label for="email">Email address</label>
+      <input id="email" type="email" autocomplete="off" placeholder="Enter your email address">
+      <label for="pw">Password</label>
+      <div class="pw"><input id="pw" type="password" autocomplete="new-password" placeholder="Enter your password"><button type="button" id="showPw">Show</button></div>
+      <p id="loginErr" class="err" role="alert"></p>
+      <button class="btn block" id="loginBtn" type="submit">Sign in to Admin portal</button>
+    </form>
+    <p class="foot">Authorized personnel only · ZPU Computers PH</p>
+  </section>
+</main>
+ 
+<!-- APP -->
+<div id="app" class="app" hidden>
+  <aside class="side">
+    <div class="brand light"><span class="logo">Z</span><div><b>ZPU</b><small>COMPUTERS PH</small></div></div>
+    <nav id="nav"></nav>
+    <button class="collapse" id="collapse"><span>‹</span><em>Collapse sidebar</em></button>
+  </aside>
+  <div class="content">
+    <header class="top">
+      <div class="crumb">ZPU Management <i>/</i> <b id="crumb">Dashboard</b></div>
+      <input id="gsearch" class="search" placeholder="Search products" autocomplete="off">
+      <div class="bellwrap"><button class="bell" id="bell" aria-label="Notifications">🔔<i id="bellN" hidden></i></button><div class="bmenu" id="bmenu"></div></div>
+      <div class="user" id="userBtn"><span class="avatar" id="avatar"></span><div><b id="uname"></b><small id="urole"></small></div><span>⌄</span>
+        <div class="menu" id="menu"><button id="logout">Sign out</button></div>
+      </div>
+    </header>
+    <main id="main" class="main"></main>
+  </div>
+</div>
+ 
+<div id="modal" class="overlay" hidden></div>
+<div id="toast" class="toast" hidden></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="../shared/config.js"></script>
+<script src="js/catalog.js"></script>
+<script src="js/supabase-sync.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
