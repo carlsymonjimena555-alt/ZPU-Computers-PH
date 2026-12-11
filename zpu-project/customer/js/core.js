@@ -521,16 +521,21 @@ document.addEventListener("click", e => {
 });
 
 // ---------- Account ----------
-// Delivery estimate: earliest and latest number of days after ordering. Change these to match your real delivery times.
-const DELIVERY_DAYS = [3, 7];
-const fmtDate = d => d.toLocaleDateString("en-PH", { month: "short", day: "numeric", year: "numeric" });
-function etaText(placed) {
+// Delivery estimate: SAME-DAY delivery.
+// After checkout the order is prepared for PROCESSING_HOURS, then it goes out for delivery.
+// Keep PROCESSING_HOURS equal to v_processing_hours in the database function auto_advance_orders().
+const PROCESSING_HOURS = 2;
+const STORE_TZ = "Asia/Manila";
+const fmtDate = d => d.toLocaleDateString("en-PH", { month: "short", day: "numeric", year: "numeric", timeZone: STORE_TZ });
+const fmtTime = d => d.toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit", timeZone: STORE_TZ });
+const dayKey = d => d.toLocaleDateString("en-CA", { timeZone: STORE_TZ });
+function etaText(placed, status) {
   const t = new Date(placed);
   if (isNaN(t)) return "";
-  const a = new Date(t), b = new Date(t);
-  a.setDate(a.getDate() + DELIVERY_DAYS[0]);
-  b.setDate(b.getDate() + DELIVERY_DAYS[1]);
-  return `${fmtDate(a)} – ${fmtDate(b)}`;
+  const out = new Date(t.getTime() + PROCESSING_HOURS * 3600000);   // when the order goes out for delivery
+  if (status === "Out for delivery") return `${fmtDate(out)} (on its way)`;
+  const today = dayKey(out) === dayKey(new Date()) ? "Today, " : "";
+  return `${today}${fmtDate(out)} (out for delivery by ${fmtTime(out)})`;
 }
 
 let acctMode = "login";
@@ -558,7 +563,7 @@ function renderAccount() {
     if (SB) oh.innerHTML = accountTablesHTML(mine);
     else oh.innerHTML = walletHTML() + `<h3 style="margin:22px 0 8px;font-size:14px">Order history</h3>` + (mine.length
       ? mine.map(o => {
-        const eta = o.placed ? etaText(o.placed) : "";
+        const eta = o.placed ? etaText(o.placed, o.status) : "";
         return `<div style="margin-top:14px">
           <div class="summary-row"><span>${esc(o.ref)}<br><small style="color:var(--muted)">Ordered ${esc(o.date)}${o.status ? " · " + esc(o.status) : ""}</small></span><b>${peso(o.total)}</b></div>
           ${eta ? `<p class="notice" style="margin:8px 0 0">📦 Estimated delivery: <b>${eta}</b></p>` : ""}
@@ -618,7 +623,7 @@ function renderCheckout() {
   $("#checkout-summary").innerHTML = cart.map(i =>
     `<div class="summary-row"><span>${esc(itemName(i))}${i.quantity > 1 ? " ×" + i.quantity : ""}</span><span>${peso(itemPrice(i) * i.quantity)}</span></div>`).join("")
     + `<div class="summary-row summary-total"><span>Total</span><span>${peso(cartTotal())}</span></div>`
-    + `<p class="notice">📦 Estimated delivery if you order today: <b>${etaText(new Date())}</b></p>`;
+    + `<p class="notice">📦 Same-day delivery: your order is prepared for about ${PROCESSING_HOURS} hours, then goes out for delivery.<br>Estimated delivery: <b>${etaText(new Date())}</b></p>`;
   const u = currentUser(), f = $("#checkout-form");
   if (u) {
     if (!f.name.value) f.name.value = u.name;
@@ -1048,7 +1053,7 @@ const pill = s => `<span class="acct-pill ${statusClass(s)}">${esc(s || "")}</sp
 function ordersTable(list, withAction) {
   const head = `<tr><th>Order</th><th>Date</th><th>Items</th><th>Payment</th><th class="r">Total</th><th>Status</th>${withAction ? "<th>Action</th>" : ""}</tr>`;
   const rows = list.map(o => {
-    const open = o.status !== "Completed" && o.status !== "Cancelled", eta = o.placed && open ? etaText(o.placed) : "";
+    const open = o.status !== "Completed" && o.status !== "Cancelled", eta = o.placed && open ? etaText(o.placed, o.status) : "";
     const canCancel = o.status === "Pending" || o.status === "Processing";
     const act = withAction ? `<td>${SB && o.no && canCancel ? `<button type="button" class="cancel-order" data-cancel="${o.no}" data-ref="${esc(o.ref)}">Cancel order</button>`
       : SB && o.no && o.status === "Out for delivery" ? `<button type="button" class="received-order" data-received="${o.no}" data-ref="${esc(o.ref)}">Order received</button><span class="acct-small">Tap when your package arrives</span>`
@@ -1292,3 +1297,13 @@ async function sbCancelOrder(no, ref) {
   };
   dlg.showModal();
 }
+
+// Keep order status fresh: every minute, re-check open orders so "Processing" turns into
+// "Out for delivery" on its own once the processing time has passed.
+setInterval(async () => {
+  if (!SB || !sbUser || document.hidden) return;
+  if (!sbOrders.some(o => o.status === "Pending" || o.status === "Processing")) return;
+  await sbLoadOrders();
+  const a = $(".page.active");
+  if (a && a.id === "account-page") renderAccount();
+}, 60000);
