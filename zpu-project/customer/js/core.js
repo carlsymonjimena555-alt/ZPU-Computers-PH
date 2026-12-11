@@ -1226,7 +1226,7 @@ async function sbReceiveOrder(no, ref) {
   };
   dlg.showModal();
 }
-document.head.insertAdjacentHTML("beforeend", "<style>.return-order{display:block;padding:7px 14px;border-radius:10px;border:1px solid var(--teal);background:transparent;color:var(--teal);font-weight:700;font-size:12px;cursor:pointer}.return-order:hover{background:#d3e6ea}.rt-field{margin-top:12px}.rt-field label{display:block;font-size:12px;font-weight:700;margin-bottom:6px}.rt-field select,.rt-field input,.rt-field textarea{width:100%;padding:12px;border:1px solid #c6d1da;border-radius:11px;background:#eef2f5;outline:none;font:inherit;color:inherit}.rt-field select:focus,.rt-field input:focus,.rt-field textarea:focus{border-color:var(--teal)}.rt-err{color:#c62828;font-size:12px;min-height:16px;margin-top:8px}</style>");
+document.head.insertAdjacentHTML("beforeend", "<style>.return-order{display:block;padding:7px 14px;border-radius:10px;border:1px solid var(--teal);background:transparent;color:var(--teal);font-weight:700;font-size:12px;cursor:pointer}.return-order:hover{background:#d3e6ea}.rt-field{margin-top:12px}.rt-field label{display:block;font-size:12px;font-weight:700;margin-bottom:6px}.rt-field select,.rt-field input,.rt-field textarea{width:100%;padding:12px;border:1px solid #c6d1da;border-radius:11px;background:#eef2f5;outline:none;font:inherit;color:inherit}.rt-field select:focus,.rt-field input:focus,.rt-field textarea:focus{border-color:var(--teal)}.rt-err{color:#c62828;font-size:12px;min-height:16px;margin-top:8px}.rt-field input:disabled{background:#dde3e8;color:#4d5b69;-webkit-text-fill-color:#4d5b69;opacity:1;cursor:not-allowed;font-weight:600}.rt-hint{margin:6px 0 0;font-size:11.5px;color:var(--muted)}</style>");
 document.addEventListener("click", e => {
   const b = e.target.closest(".return-order");
   if (b) sbRequestReturn(Number(b.dataset.return), b.dataset.ref);
@@ -1238,6 +1238,11 @@ async function sbRequestReturn(no, ref) {
   const taken = id => sbReturns.filter(r => r.order_item_id === id && r.status !== "Rejected").reduce((n, r) => n + r.qty, 0);
   const items = data.map(i => ({ ...i, left: i.qty - taken(i.id) })).filter(i => i.left > 0);
   if (!items.length) return showToast("Every item in this order already has a return request.");
+  // The payment method chosen at checkout (shown locked in the dialog)
+  let payUsed = (sbOrders.find(x => x.no === no) || {}).payment;
+  if (!payUsed) { const po = await SB.from("orders").select("pay").eq("no", no).maybeSingle(); payUsed = po.data && po.data.pay; }
+  payUsed = payUsed || "Not available";
+  const payPaid = /\(Paid\)/.test(payUsed);
   const old = $("#return-dialog"); if (old) old.remove();
   const dlg = document.createElement("dialog");
   dlg.id = "return-dialog";
@@ -1246,6 +1251,7 @@ async function sbRequestReturn(no, ref) {
     <p class="notice" style="margin:0">The shop reviews every request. If it is approved, you send the item back and your refund is processed.</p>
     <div class="rt-field"><label for="rt-item">Item</label><select id="rt-item">${items.map(i => `<option value="${i.id}">${esc(i.name)}${i.left > 1 ? ` (up to ${i.left})` : ""}</option>`).join("")}</select></div>
     <div class="rt-field"><label for="rt-qty">Quantity to return</label><input id="rt-qty" type="number" min="1" value="1"></div>
+    <div class="rt-field"><label for="rt-pay">Payment method used</label><input id="rt-pay" type="text" value="${esc(payUsed)}" disabled aria-readonly="true"><p class="rt-hint">🔒 Taken from your checkout. ${payPaid ? "If approved, your refund is returned to this payment method." : "The shop will arrange your refund if the return is approved."}</p></div>
     <div class="rt-field"><label for="rt-reason">Why are you returning it?</label><textarea id="rt-reason" rows="3" placeholder="For example: it arrived damaged or does not work"></textarea></div>
     <p class="rt-err" id="rt-err"></p>
     <div style="display:flex;gap:10px;margin-top:14px">
