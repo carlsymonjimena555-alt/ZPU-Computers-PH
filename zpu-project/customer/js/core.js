@@ -899,7 +899,7 @@ async function sbLoadOrders() {
       updates: ups[o.no] || [],
       no: o.no, ref: o.ref, placed: d.toISOString(), date: d.toLocaleDateString("en-PH", { year: "numeric", month: "short", day: "numeric" }),
       name: o.customer, email: sbUser.email, phone: o.phone, address: o.address, payment: o.pay, status: o.status, total: Number(o.total),
-      items: (o.items || []).map(i => ({ name: i.name, qty: i.q, price: Number(i.price) }))
+      items: (o.items || []).map(i => ({ name: i.name, qty: i.q, price: Number(i.price), pid: i.pid, parts: i.parts }))
     };
   });
   try {   // this account's return requests (the database only lets a customer see their own)
@@ -1049,6 +1049,11 @@ function sbResetCart() { clearTimeout(sbCartTimer); sbCartReady = false; sbCartU
 // The signed-in Account page: payment accounts, order history and order updates, each in its own table
 const statusClass = s => (s === "Completed" || s === "Refunded" ? "done" : s === "Cancelled" || s === "Rejected" ? "cancel" : s === "Out for delivery" || s === "Approved" || s === "Received" ? "way" : "");
 const pill = s => `<span class="acct-pill ${statusClass(s)}">${esc(s || "")}</span>`;
+// What kind of part an item is (its subcategory, e.g. "Power Supplies"), so customers are never confused about what they bought
+const subOf = pid => { const p = pid != null ? findP("p" + pid) : null; return p ? p.subcategory : ""; };
+const itemSub = it => it.parts && it.parts.length ? it.parts.length + (it.parts.length === 1 ? " part" : " parts") : subOf(it.pid);
+const subTag = s => s ? `<span class="sub-tag">${esc(s)}</span>` : "";
+document.head.insertAdjacentHTML("beforeend", `<style>.sub-tag{display:inline-block;margin:2px 0 0 6px;padding:1px 9px;border-radius:999px;background:#d3e6ea;color:var(--teal);font-size:11px;font-weight:700;white-space:nowrap;vertical-align:middle}</style>`);
 // One table of orders. Open orders get an Action column with the Cancel button (only while the order is still Pending).
 function ordersTable(list, withAction) {
   const head = `<tr><th>Order</th><th>Date</th><th>Items</th><th>Payment</th><th class="r">Total</th><th>Status</th>${withAction ? "<th>Action</th>" : ""}</tr>`;
@@ -1060,7 +1065,7 @@ function ordersTable(list, withAction) {
       : SB && o.no && o.status === "Completed" ? `<button type="button" class="return-order" data-return="${o.no}" data-ref="${esc(o.ref)}">Return item</button><span class="acct-small">Delivered</span>`
       : `<span class="acct-small" style="margin:0">${o.status === "Completed" ? "Delivered" : ""}</span>`}</td>` : "";
     return `<tr><td><b>${esc(o.ref)}</b></td><td>${esc(o.date)}${eta ? `<span class="acct-small">Est. delivery ${esc(eta)}</span>` : ""}</td>
-      <td>${o.items.map(it => `${esc(it.name)}${it.qty > 1 ? " ×" + it.qty : ""}`).join("<br>")}<span class="acct-small">Deliver to: ${esc(o.address)}</span></td>
+      <td>${o.items.map(it => `${esc(it.name)}${it.qty > 1 ? " ×" + it.qty : ""}${subTag(itemSub(it))}`).join("<br>")}<span class="acct-small">Deliver to: ${esc(o.address)}</span></td>
       <td>${esc(o.payment)}</td><td class="r"><b>${peso(o.total)}</b></td><td>${pill(o.status)}</td>${act}</tr>`;
   }).join("");
   return `<div class="acct-table-wrap"><table class="acct-table">${head}${rows}</table></div>`;
@@ -1073,7 +1078,7 @@ function accountTablesHTML(mine) {
   const refOf = no => (sbOrders.find(o => o.no === no) || {}).ref || "ZPU-" + no;
   const returns = !SB ? "" : `<div class="acct-section"><h3>Returns &amp; refunds</h3>` + (sbReturns.length
     ? `<div class="acct-table-wrap"><table class="acct-table"><tr><th>Order</th><th>Item</th><th>Reason</th><th>Date</th><th>Status</th><th class="r">Refund</th></tr>${sbReturns.map(r =>
-        `<tr><td><b>${esc(refOf(r.order_no))}</b></td><td>${esc((r.order_items && r.order_items.name) || "Item")} ×${r.qty}</td><td>${esc(r.reason || "")}${r.note ? `<span class="acct-small">Shop note: ${esc(r.note)}</span>` : ""}</td>
+        `<tr><td><b>${esc(refOf(r.order_no))}</b></td><td>${esc((r.order_items && r.order_items.name) || "Item")} ×${r.qty}${subTag(subOf(r.product_id))}</td><td>${esc(r.reason || "")}${r.note ? `<span class="acct-small">Shop note: ${esc(r.note)}</span>` : ""}</td>
         <td style="white-space:nowrap">${esc(new Date(Number(r.requested_ts)).toLocaleDateString("en-PH", { month: "short", day: "numeric", year: "numeric" }))}</td><td>${pill(r.status)}</td>
         <td class="r">${r.status === "Refunded" ? `<b>${peso(r.refund_amount)}</b>` : "—"}</td></tr>`).join("")}</table></div>`
     : `<p class="notice">No return requests yet. Delivered orders have a "Return item" button.</p>`) + `</div>`;
@@ -1233,7 +1238,7 @@ document.addEventListener("click", e => {
 });
 // Ask to return an item from a delivered order
 async function sbRequestReturn(no, ref) {
-  const { data, error } = await SB.from("order_items").select("id,name,qty,unit_price").eq("order_no", no).order("line_no", { ascending: true });
+  const { data, error } = await SB.from("order_items").select("id,name,qty,unit_price,product_id").eq("order_no", no).order("line_no", { ascending: true });
   if (error || !data || !data.length) return showToast(error ? error.message : "We could not load the items of this order.");
   const taken = id => sbReturns.filter(r => r.order_item_id === id && r.status !== "Rejected").reduce((n, r) => n + r.qty, 0);
   const items = data.map(i => ({ ...i, left: i.qty - taken(i.id) })).filter(i => i.left > 0);
@@ -1249,7 +1254,7 @@ async function sbRequestReturn(no, ref) {
   document.body.append(dlg);
   dlg.innerHTML = `<h2 style="font-size:20px;margin-bottom:6px">Return an item from ${esc(ref)}</h2>
     <p class="notice" style="margin:0">The shop reviews every request. If it is approved, you send the item back and your refund is processed.</p>
-    <div class="rt-field"><label for="rt-item">Item</label><select id="rt-item">${items.map(i => `<option value="${i.id}">${esc(i.name)}${i.left > 1 ? ` (up to ${i.left})` : ""}</option>`).join("")}</select></div>
+    <div class="rt-field"><label for="rt-item">Item</label><select id="rt-item">${items.map(i => `<option value="${i.id}">${esc(i.name)}${subOf(i.product_id) ? " — " + esc(subOf(i.product_id)) : ""}${i.left > 1 ? ` (up to ${i.left})` : ""}</option>`).join("")}</select></div>
     <div class="rt-field"><label for="rt-qty">Quantity to return</label><input id="rt-qty" type="number" min="1" value="1"></div>
     <div class="rt-field"><label for="rt-pay">Payment method used</label><input id="rt-pay" type="text" value="${esc(payUsed)}" disabled aria-readonly="true"><p class="rt-hint">🔒 Taken from your checkout. ${payPaid ? "If approved, your refund is returned to this payment method." : "The shop will arrange your refund if the return is approved."}</p></div>
     <div class="rt-field"><label for="rt-reason">Why are you returning it?</label><textarea id="rt-reason" rows="3" placeholder="For example: it arrived damaged or does not work"></textarea></div>
