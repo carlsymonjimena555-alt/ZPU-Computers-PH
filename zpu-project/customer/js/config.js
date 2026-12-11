@@ -1,8 +1,4 @@
-// ZPU Computers PH - Supabase connection, shared by the storefront and the management portal.
-// url     = "Project URL"       (Supabase > Settings > Data API)
-// anonKey = "Publishable key"   (Supabase > Settings > API Keys; safe to put in the browser)
-// Leave both empty to run the apps in the old browser-only mode.
 window.ZPU_CONFIG = {
   url: "https://ygvaasgdmvrbybndupry.supabase.co",
-  anonKey: "sb_publishable_gkDYalXEXcW-p76ko7WpTw_lPi5MfVp"
+   anonKey: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InlndmFhc2dkbXZyYnlibmR1cHJ5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU4MjE2NDIsImV4cCI6MjExMTM5NzY0Mn0.S71Njsz8giYRCPFC9wIBYcFuFxZjVYHmIaJX_TWL4zQ"
 };
