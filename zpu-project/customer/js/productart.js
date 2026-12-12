@@ -2,9 +2,9 @@
 // ==========================================
 // PRODUCT PICTURES
 // Load this right AFTER core.js.
-// Every product gets its own picture: a drawing of the part in the brand's colour,
-// with the brand and model written under it. If you add real photos to the images
-// folder, they show instead (see USE_PHOTO_FILES below).
+// Every product shows a real, brand-free photo from images/<subcategory>/01.jpg ... 30.jpg
+// (Mouse Pads -> images/mouse-pads/, Graphics Cards -> images/graphics-cards/, and so on).
+// Subcategories with no photo folder yet (Desktop PCs, Gaming PCs, Laptops, Bundles) keep the drawing.
 // ==========================================
 (() => {
   // PHOTOS: use this for one product at a time:  "Exact product name": "images/file.jpg"
@@ -13,11 +13,11 @@
   };
   products.forEach(p => { if (PHOTOS[p.name]) p.image = PHOTOS[p.name]; });
 
-  // PHOTOS FOR EVERY PRODUCT: put photos in the images folder named like the list in photo-filenames.txt,
-  // then change false to true. Products without a photo file keep their picture.
-  const USE_PHOTO_FILES = false;
+  // Photos by subcategory: images/<slug>/01.jpg ... 30.jpg. Add a subcategory here when you add its folder.
   const PHOTO_FOLDER = "images/";
-  const PHOTO_EXT = "jpg";
+  const PHOTO_COUNT = 30;
+  const PHOTO_SUBS = ["Processors", "Motherboards", "Memory", "Graphics Cards", "Storage", "Power Supplies", "Cases",
+    "CPU Coolers", "Monitors", "Keyboards", "Mice", "Headsets", "Mouse Pads", "Webcams", "Cables", "Adapters and Hubs"];
 
   const N = "#142b45", T = "#00879b", L = "#c9d3dc", W = "#f3f6f8", M = "#8fa1b3", D = "#2c4560", G = "#d9a441";
   const svg = body => `<svg viewBox="0 0 120 120" width="112" height="112" fill="none" stroke="${N}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
@@ -58,23 +58,30 @@
   const brandHue = b => [...b].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
   const clip = (s, n) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 
-  // A picture made for this exact product: part drawing in the brand colour + brand and model name
+  // Fallback drawing of the part, in the brand colour (no text)
   function productSVG(p) {
     const hue = brandHue(p.brand), acc = `hsl(${hue} 62% 36%)`, soft = `hsl(${hue} 45% 91%)`;
     const art = (ART[p.subcategory] || "").split(T).join(acc);
-    const model = clip(p.name.startsWith(p.brand) ? p.name.slice(p.brand.length).trim() : p.name, 26);
-    return `<svg class="pimg-svg" viewBox="0 0 240 190" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${esc(p.name)}">
+    return `<svg class="pimg-svg" viewBox="0 0 240 152" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${esc(p.name)}">
       <circle cx="120" cy="76" r="64" fill="${soft}"/>
       <g transform="translate(60 12) scale(1.08)">${art}</g>
-      <text x="120" y="148" text-anchor="middle" font-family="Inter,Arial,sans-serif" font-size="9" font-weight="800" letter-spacing="2" fill="${acc}">${esc(p.brand)}</text>
-      <text x="120" y="165" text-anchor="middle" font-family="Inter,Arial,sans-serif" font-size="11.5" font-weight="700" fill="${N}">${esc(model)}</text>
     </svg>`;
   }
 
+  // Each product gets its own photo from its subcategory: products in the same subcategory
+  // are numbered in order, so neighbours show different pictures.
+  const photoIndex = p => {
+    const same = products.filter(x => x.subcategory === p.subcategory);
+    const i = same.indexOf(p);
+    return (i >= 0 ? i : [...p.name].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7)) % PHOTO_COUNT + 1;
+  };
+  const photoSrc = p => p.image || (PHOTO_SUBS.includes(p.subcategory)
+    ? `${PHOTO_FOLDER}${slug(p.subcategory)}/${String(photoIndex(p)).padStart(2, "0")}.jpg` : "");
+
   const artOf = p => {
-    const src = p.image || (USE_PHOTO_FILES ? `${PHOTO_FOLDER}${slug(p.name)}.${PHOTO_EXT}` : "");
-    // If the photo file does not exist, it removes itself and the drawing stays
-    return productSVG(p) + (src ? `<img class="pphoto" src="${esc(src)}" alt="${esc(p.name)}" onerror="this.remove()">` : "");
+    const src = photoSrc(p);
+    // Drawing (no brand text) stays underneath as a fallback; the photo covers it when it loads
+    return productSVG(p) + (src ? `<img class="pphoto" src="${esc(src)}" alt="${esc(p.subcategory)}" loading="lazy" onerror="this.remove()">` : "");
   };
 
   // Swap the emoji on every product card
@@ -95,7 +102,7 @@
     .product-emoji { position: absolute; inset: 0; display: block; }
     .product-emoji > svg { width: 100%; height: 100%; display: block; }
     .dialog-product-image > svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-    .pphoto { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #fff; }
+    .pphoto { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #0b1220; }
     .dialog-product-image { position: relative; overflow: hidden; }
     .product-card:hover .product-image .product-emoji { transform: scale(1.05); }`;
   document.head.append(st);
