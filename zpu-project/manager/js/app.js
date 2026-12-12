@@ -729,7 +729,7 @@ const poSum = o => o.items.slice(0, 2).map(i => esc(i.name)).join(', ') + (o.ite
 
 VIEWS.suppliers = function () {
   ensureSupplierDefaults();
-  const t = ui.supTab, q = ui.q.trim().toLowerCase(), tabs = [['brands', 'Supplier brands'], ['resupply', 'Needs resupply'], ['orders', 'Transactions'], ['arrivals', 'Arrivals']];
+  const t = ui.supTab, q = ui.q.trim().toLowerCase(), tabs = [['brands', 'Supplier brands'], ['resupply', 'Needs resupply'], ['orders', 'Transactions'], ['arrivals', 'Arrivals'], ['damaged', 'Damaged items']];
   const needBrands = brandList().map(b => [b, brandStats(b)]).filter(x => x[1].need.length);
   let body = '', act = '<button class="btn" onclick="newPO()">+ Request resupply</button>';
   if (t === 'brands') {
@@ -749,6 +749,19 @@ VIEWS.suppliers = function () {
     body = `<div class="tools"><input class="grow" id="oq" type="text" placeholder="Search PO number, brand, or product" value="${esc(ui.q)}" oninput="upd('q',this.value,'#oq')">
       <select onchange="upd('poStat',this.value)"><option value="">All statuses</option>${['Ordered', 'Out for delivery', 'Cancelled'].map(s => `<option ${ui.poStat === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
     <table class="tbl"><tr><th>Purchase order</th><th>Brand</th><th>Items</th><th>Total</th><th>Status</th><th>Arrival</th></tr>${pageOf(list).map(o => `<tr class="click" onclick="poDetail(${o.no})"><td><b>PO-${o.no}</b><small>${when(o.ts)}</small></td><td>${esc(o.brand)}</td><td>${o.items.reduce((s, i) => s + i.q, 0)} units<small>${poSum(o)}</small></td><td><b>${peso(o.total)}</b></td><td>${pill(poCls[poS(o)], poS(o))}</td><td>${poOpen(o) ? `${dt(o.eta)}<small>${etaText(o.eta).t}</small>` : poS(o) === 'Completed' ? `Completed<small>${when(o.receivedTs)}</small>` : '<span class="muted">—</span>'}</td></tr>`).join('') || '<tr><td colspan="6"><div class="empty"><b>No transactions found</b>Create a purchase order to resupply a brand.</div></td></tr>'}</table>${pager(list.length)}`;
+  } else if (t === 'damaged') {
+    // Damaged units from supplier deliveries. They were never added to stock, so they are not part of the inventory.
+    const all = db.pos.flatMap(o => o.items.filter(i => i.damaged > 0).map(i => ({ o, i, amt: i.damaged * (i.cost || 0) }))).sort((x, y) => (y.o.receivedTs || 0) - (x.o.receivedTs || 0));
+    const dst = l => { const e = l.o.extra || {}; return !e.retTs ? 'To return' : !e.refundTs ? 'Refund pending' : 'Refunded'; };
+    const list = all.filter(l => !q || l.o.brand.toLowerCase().includes(q) || l.i.name.toLowerCase().includes(q) || ('po-' + l.o.no).includes(q));
+    const units = all.reduce((s, l) => s + l.i.damaged, 0), owed = all.filter(l => dst(l) !== 'Refunded').reduce((s, l) => s + l.amt, 0), got = all.filter(l => dst(l) === 'Refunded').reduce((s, l) => s + l.amt, 0);
+    act = '<button class="btn ghost" onclick="exportDamaged()">Export CSV</button>' + act;
+    body = `<div class="ch"><div><h3>Damaged items</h3><small>Damaged on delivery. These are not in your inventory or stock counts.</small></div></div>
+    <div class="row"><div><b>Damaged units</b><small>Across all supplier deliveries</small></div><div><b>${units}</b></div></div>
+    <div class="row"><div><b>Money still to receive</b><small>From suppliers, for units not yet refunded</small></div><div><b>${peso(owed)}</b></div></div>
+    <div class="row"><div><b>Money received</b><small>Refunds already recorded</small></div><div><b>${peso(got)}</b></div></div>
+    <div class="tools" style="border-top:1px solid var(--line)"><input class="grow" id="dq" type="text" placeholder="Search product, brand or PO number" value="${esc(ui.q)}" oninput="upd('q',this.value,'#dq')"></div>
+    <table class="tbl"><tr><th>Product</th><th>Brand</th><th>Purchase order</th><th>Damaged</th><th>Refund</th><th>Status</th></tr>${pageOf(list).map(l => `<tr class="click" onclick="poDetail(${l.o.no})"><td><b>${esc(l.i.name)}</b><small>Not in inventory</small></td><td>${esc(l.o.brand)}</td><td>PO-${l.o.no}<small>${l.o.receivedTs ? when(l.o.receivedTs) : ''}</small></td><td>${l.i.damaged} unit${l.i.damaged > 1 ? 's' : ''}</td><td><b>${peso(l.amt)}</b></td><td>${pill({ 'To return': 'Pending', 'Refund pending': 'Processing', Refunded: 'Completed' }[dst(l)], dst(l))}</td></tr>`).join('') || '<tr><td colspan="6"><div class="empty"><b>No damaged items</b>Units you mark as damaged when receiving stock appear here.</div></td></tr>'}</table>${pager(list.length)}`;
   } else {
     const list = openPOs().sort((a, b) => a.eta - b.eta).filter(o => !q || o.brand.toLowerCase().includes(q) || ('po-' + o.no).includes(q) || o.items.some(i => i.name.toLowerCase().includes(q)));
     const done = db.pos.filter(o => poS(o) === 'Completed').sort((a, b) => b.receivedTs - a.receivedTs);
@@ -885,6 +898,7 @@ function receiveRefund(no) {
   panel('Receive refund', `<p class="muted">${poDmg(o)} damaged unit${poDmg(o) > 1 ? 's' : ''} were returned to ${esc(o.brand)}. Record the <b>${peso(amt)}</b> you received back from the supplier?</p>`,
     [{ l: 'Back' }, { l: 'Record refund', c: '', fn: () => { o.extra = { ...(o.extra || {}), refundTs: Date.now() }; log('Supplier refund received', 'PO-' + no + ' · ' + peso(amt)); toast(peso(amt) + ' refund recorded'); render(); } }]);
 }
+function exportDamaged() { downloadCSV('zpu-damaged-items.csv', [['PO', 'Brand', 'Product', 'Damaged units', 'Refund due', 'Returned to supplier', 'Refund received'], ...db.pos.flatMap(o => o.items.filter(i => i.damaged > 0).map(i => { const e = o.extra || {}; return ['PO-' + o.no, o.brand, i.name, i.damaged, i.damaged * (i.cost || 0), e.retTs ? dt(e.retTs) : '', e.refundTs ? dt(e.refundTs) : '']; }))]); }
 function exportPOs() { downloadCSV('zpu-purchase-orders.csv', [['PO', 'Brand', 'Units', 'Total', 'Status', 'Payment terms', 'Ordered', 'Expected arrival', 'Received', 'Damaged units', 'Refund due', 'Returned to supplier', 'Refund received'], ...db.pos.map(o => { const x = o.extra || {}; return ['PO-' + o.no, o.brand, o.items.reduce((s, i) => s + i.q, 0), o.total, poS(o), x.terms || '', dt(o.ts), dt(o.eta), o.receivedTs ? dt(o.receivedTs) : '', poDmg(o), x.refund || 0, x.retTs ? dt(x.retTs) : '', x.refundTs ? dt(x.refundTs) : '']; })]); }
 
 /* ---------- restore session ---------- */
