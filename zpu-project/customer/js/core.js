@@ -42,6 +42,8 @@ const SUB_ICON = {
 const TWO_WORD_BRANDS = ["Cooler Master", "Lian Li", "Fractal Design", "Royal Kludge"];
 
 const products = [];
+// Hides the (Z...) brand names on screen; the database is not changed. "ZPU" is the shop name, so it stays.
+function noBrand(s) { return String(s || "").replace(/\bZ[A-Z]*BOOK\b/g, "Laptop").replace(/\bZ(?!PU\b)[A-Z]{3,}\b\s*/g, ""); }
 const BM = [1, 0.96, 1.05];                                   // each brand's price is a little different
 const r5 = n => Math.max(95, Math.round(n / 10) * 10 - 5);   // prices end in 5, like 4,495
 function addProducts(category, subcategory, rows) {
@@ -52,8 +54,8 @@ function addProducts(category, subcategory, rows) {
       if (n % 11 === 0) old = r5(price * 1.12);    // SAMPLE sale: every 11th product shows a sale
     }
     products.push({
-      id: "p" + n, name, price: r5(price), stock, old: old || 0, category, subcategory,
-      brand: TWO_WORD_BRANDS.find(b => name.startsWith(b)) || name.split(" ")[0],
+      id: "p" + n, name: noBrand(name), price: r5(price), stock, old: old || 0, category, subcategory,
+      brand: "",
       icon: SUB_ICON[subcategory]
     });
   });
@@ -346,7 +348,7 @@ function cardHTML(p) {
   return `<article class="product-card"><div class="product-image">
       <span class="stock-badge${p.stock ? "" : " out"}">${badge}</span>${p.old ? '<span class="sale-badge">SALE</span>' : ""}
       <span class="product-emoji">${p.icon}</span></div>
-    <div class="product-info"><div class="product-meta">${esc(p.subcategory)} · ${esc(p.brand)}</div>
+    <div class="product-info"><div class="product-meta">${esc(p.subcategory)}</div>
       <h3>${esc(p.name)}</h3>
       <div class="price-line"><span class="price">${peso(p.price)}</span>${p.old ? `<span class="old-price">${peso(p.old)}</span>` : ""}</div>
       <div class="product-actions">
@@ -432,7 +434,7 @@ function openDetails(id) {
   if (!p) return;
   $("#dialog-content").innerHTML = `<div class="eyebrow">${esc(p.subcategory.toUpperCase())}</div>
     <h2>${esc(p.name)}</h2><div class="dialog-product-image">${p.icon}</div>
-    <p class="muted">${esc(p.brand)} · ${p.stock ? p.stock + " in stock" : "Out of stock"}</p>
+    <p class="muted">${p.stock ? p.stock + " in stock" : "Out of stock"}</p>
     <div class="dialog-price">${peso(p.price)}${p.old ? `<span class="old-price">${peso(p.old)}</span>` : ""}</div>
     ${specsHTML(p)}
     <button class="primary-button full-button" data-pa="add" data-id="${p.id}" ${p.stock ? "" : "disabled"}>Add to cart</button>`;
@@ -456,7 +458,7 @@ document.addEventListener("click", e => {
 
 // ---------- Home ----------
 function renderFeatured() {
-  const keys = ["ZENTOVA Prime P7-110", "ZQORIX Vision VZ-560", "ZYNTARA NVMe SSD 1TB", "ZUQENTRA View 27 144Hz", "ZYNTRIX Mechanical BX300", "ZPU Pro Gamer"];
+  const keys = ["ZENTOVA Prime P7-110", "ZQORIX Vision VZ-560", "ZYNTARA NVMe SSD 1TB", "ZUQENTRA View 27 144Hz", "ZYNTRIX Mechanical BX300", "ZPU Pro Gamer"].map(noBrand);
   const list = keys.map(k => products.find(p => p.name.includes(k))).filter(Boolean);
   $("#featured-grid").innerHTML = list.map(cardHTML).join("");
 }
@@ -843,7 +845,7 @@ function bldOpenPicker(key) {
 function renderPicker() {
   const slot = bldSlot(pk.key);
   const all = products.filter(p => p.subcategory === slot.sub);
-  const brands = [...new Set(all.map(p => p.brand))].sort();
+  const brands = [...new Set(all.map(p => p.brand).filter(Boolean))].sort();
   const list = all.filter(p => !pk.brand || p.brand === pk.brand).filter(p => matches(p, pk.q)).sort(sorters[pk.sort]);
   const cur = bldBuild[pk.key] && bldBuild[pk.key].id;
 
@@ -852,7 +854,7 @@ function renderPicker() {
   $("#bld-picker-brands").innerHTML = `<button class="bld-chip${pk.brand ? "" : " on"}" data-brand="">All</button>` +
     brands.map(b => `<button class="bld-chip${pk.brand === b ? " on" : ""}" data-brand="${esc(b)}">${esc(b)}</button>`).join("");
   $("#bld-picker-list").innerHTML = list.length ? list.map(p => `<div class="bld-item${p.id === cur ? " current" : ""}">
-      <div><strong>${esc(p.name)}</strong><small>${esc(p.brand)} · ${p.stock ? p.stock + " in stock" : "Out of stock"}</small></div>
+      <div><strong>${esc(p.name)}</strong><small>${p.stock ? p.stock + " in stock" : "Out of stock"}</small></div>
       <b>${peso(p.price)}</b>
       <button class="bld-btn${p.id === cur ? " ghost" : ""}" data-pick="${p.id}" ${p.stock ? "" : "disabled"}>${p.id === cur ? "Selected" : "Select"}</button></div>`).join("")
     : `<div class="bld-empty">No matching parts.</div>`;
@@ -921,7 +923,7 @@ async function sbLoadProducts() {
     if (data.length < 1000) break;
   }
   const next = rows.map(r => ({
-    id: "p" + r.id, name: r.name, brand: r.brand, category: r.category, subcategory: r.subcategory,
+    id: "p" + r.id, name: noBrand(r.name), brand: "", category: r.category, subcategory: r.subcategory,
     price: Number(r.price), stock: Number(r.stock), old: Number(r.old_price) || 0, icon: SUB_ICON[r.subcategory] || "📦"
   }));
   const sig = JSON.stringify(next.map(p => [p.id, p.name, p.price, p.stock]));
@@ -970,7 +972,7 @@ async function sbLoadOrders() {
       updates: ups[o.no] || [],
       no: o.no, ref: o.ref, placed: d.toISOString(), date: d.toLocaleDateString("en-PH", { year: "numeric", month: "short", day: "numeric" }),
       name: o.customer, email: sbUser.email, phone: o.phone, address: o.address, payment: o.pay, status: o.status, total: Number(o.total),
-      items: (o.items || []).map(i => ({ name: i.name, qty: i.q, price: Number(i.price), pid: i.pid, parts: i.parts }))
+      items: (o.items || []).map(i => ({ name: noBrand(i.name), qty: i.q, price: Number(i.price), pid: i.pid, parts: i.parts }))
     };
   });
   try {   // this account's return requests (the database only lets a customer see their own)
@@ -1156,7 +1158,7 @@ function accountTablesHTML(mine) {
   const refOf = no => (sbOrders.find(o => o.no === no) || {}).ref || "ZPU-" + no;
   const returns = !SB ? "" : `<div class="acct-section"><h3>Returns &amp; refunds</h3>` + (sbReturns.length
     ? `<div class="acct-table-wrap"><table class="acct-table"><tr><th>Order</th><th>Item</th><th>Reason</th><th>Date</th><th>Status</th><th class="r">Refund</th><th>Action</th></tr>${sbReturns.map(r =>
-        `<tr><td><b>${esc(refOf(r.order_no))}</b></td><td>${esc((r.order_items && r.order_items.name) || "Item")} ×${r.qty}${subTag(subOf(r.product_id))}</td><td>${esc(r.reason || "")}${r.note ? `<span class="acct-small">Shop note: ${esc(r.note)}</span>` : ""}</td>
+        `<tr><td><b>${esc(refOf(r.order_no))}</b></td><td>${esc(noBrand(r.order_items && r.order_items.name) || "Item")} ×${r.qty}${subTag(subOf(r.product_id))}</td><td>${esc(r.reason || "")}${r.note ? `<span class="acct-small">Shop note: ${esc(r.note)}</span>` : ""}</td>
         <td style="white-space:nowrap">${esc(new Date(Number(r.requested_ts)).toLocaleDateString("en-PH", { month: "short", day: "numeric", year: "numeric" }))}</td><td>${pill(r.status)}</td>
         <td class="r">${r.status === "Refunded" ? `<b>${peso(r.refund_amount)}</b>` : "—"}</td><td>${refundAction(r)}</td></tr>`).join("")}</table></div>`
     : `<p class="notice">No return requests yet. Delivered orders have a "Return item" button.</p>`) + `</div>`;
@@ -1332,7 +1334,7 @@ async function sbRequestReturn(no, ref) {
   document.body.append(dlg);
   dlg.innerHTML = `<h2 style="font-size:20px;margin-bottom:6px">Return an item from ${esc(ref)}</h2>
     <p class="notice" style="margin:0">The shop reviews every request. If it is approved, you send the item back and your refund is processed.</p>
-    <div class="rt-field"><label for="rt-item">Item</label><select id="rt-item">${items.map(i => `<option value="${i.id}">${esc(i.name)}${subOf(i.product_id) ? " — " + esc(subOf(i.product_id)) : ""}${i.left > 1 ? ` (up to ${i.left})` : ""}</option>`).join("")}</select></div>
+    <div class="rt-field"><label for="rt-item">Item</label><select id="rt-item">${items.map(i => `<option value="${i.id}">${esc(noBrand(i.name))}${subOf(i.product_id) ? " — " + esc(subOf(i.product_id)) : ""}${i.left > 1 ? ` (up to ${i.left})` : ""}</option>`).join("")}</select></div>
     <div class="rt-field"><label for="rt-qty">Quantity to return</label><input id="rt-qty" type="number" min="1" value="1"></div>
     <div class="rt-field"><label for="rt-pay">Payment method used</label><input id="rt-pay" type="text" value="${esc(payUsed)}" disabled aria-readonly="true"><p class="rt-hint">🔒 Taken from your checkout. ${payPaid ? "If approved, your refund is returned to this payment method." : "The shop will arrange your refund if the return is approved."}</p></div>
     <div class="rt-field"><label for="rt-reason">Why are you returning it?</label><textarea id="rt-reason" rows="3" placeholder="For example: it arrived damaged or does not work"></textarea></div>

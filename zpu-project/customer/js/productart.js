@@ -11,11 +11,8 @@
   const PHOTOS = {
     // "ZQORIX Vision VZ-560": "images/zqorix-vz-560.jpg",
   };
-  products.forEach(p => { if (PHOTOS[p.name]) p.image = PHOTOS[p.name]; });
 
-  // PHOTOS FOR EVERY PRODUCT: put photos in the images folder named like the list in photo-filenames.txt,
-  // then change false to true. Products without a photo file keep their picture.
-  const USE_PHOTO_FILES = false;
+
   const PHOTO_FOLDER = "images/";
   const PHOTO_EXT = "jpg";
 
@@ -60,21 +57,32 @@
 
   // A picture made for this exact product: part drawing in the brand colour + brand and model name
   function productSVG(p) {
-    const hue = brandHue(p.brand), acc = `hsl(${hue} 62% 36%)`, soft = `hsl(${hue} 45% 91%)`;
+    const hue = brandHue(p.subcategory), acc = `hsl(${hue} 62% 36%)`, soft = `hsl(${hue} 45% 91%)`;
     const art = (ART[p.subcategory] || "").split(T).join(acc);
     const model = clip(p.name.startsWith(p.brand) ? p.name.slice(p.brand.length).trim() : p.name, 26);
-    return `<svg class="pimg-svg" viewBox="0 0 240 190" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${esc(p.name)}">
+    return `<svg class="pimg-svg" viewBox="0 0 240 152" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${esc(p.name)}">
       <circle cx="120" cy="76" r="64" fill="${soft}"/>
       <g transform="translate(60 12) scale(1.08)">${art}</g>
-      <text x="120" y="148" text-anchor="middle" font-family="Inter,Arial,sans-serif" font-size="9" font-weight="800" letter-spacing="2" fill="${acc}">${esc(p.brand)}</text>
-      <text x="120" y="165" text-anchor="middle" font-family="Inter,Arial,sans-serif" font-size="11.5" font-weight="700" fill="${N}">${esc(model)}</text>
     </svg>`;
   }
 
+  // Real photos of PC components from Wikimedia Commons (needs internet). Credit is shown in the pop-up.
+  const COMMONS = {
+    "Processors": "Cpu-processor.jpg",
+    "Motherboards": "Computer Motherboard Closeup.jpg",
+    "Memory": "RAM Module (SDRAM-DDR4).jpg",
+    "Graphics Cards": "PCI-E Geforce 6600.jpg",
+    "Storage": "M.2 2230 M-key SSD in comparison with Micro-SD card.jpg",
+    "Power Supplies": "Full modular ATX power supply unit.jpg",
+    "Cases": "Computer case - Full Tower.jpg",
+    "CPU Coolers": "CPU fan and heatsink.jpg"
+  };
+  const wiki = f => encodeURIComponent(f.replace(/ /g, "_"));
   const artOf = p => {
-    const src = p.image || (USE_PHOTO_FILES ? `${PHOTO_FOLDER}${slug(p.name)}.${PHOTO_EXT}` : "");
-    // If the photo file does not exist, it removes itself and the drawing stays
-    return productSVG(p) + (src ? `<img class="pphoto" src="${esc(src)}" alt="${esc(p.name)}" onerror="this.remove()">` : "");
+    const f = COMMONS[p.subcategory];
+    const src = PHOTOS[p.name] || (f ? `https://commons.wikimedia.org/wiki/Special:FilePath/${wiki(f)}?width=900` : `${PHOTO_FOLDER}${slug(p.subcategory)}.${PHOTO_EXT}`);
+    // If a photo cannot load, it removes itself and the drawing stays
+    return productSVG(p) + `<img class="pphoto" src="${esc(src)}" alt="${esc(p.name)}" loading="lazy" onerror="this.remove()">`;
   };
 
   // Swap the emoji on every product card
@@ -87,6 +95,8 @@
     _open(id);
     const p = findP(id), box = $(".dialog-product-image");
     if (p && box) box.innerHTML = artOf(p);
+    const f = p && COMMONS[p.subcategory];
+    if (f && box) box.insertAdjacentHTML("afterend", `<small class="pcredit"><a href="https://commons.wikimedia.org/wiki/File:${wiki(f)}" target="_blank" rel="noopener">Photo: Wikimedia Commons (author and licence)</a></small>`);
   };
 
   // Layout for the pictures
@@ -95,11 +105,11 @@
     .product-emoji { position: absolute; inset: 0; display: block; }
     .product-emoji > svg { width: 100%; height: 100%; display: block; }
     .dialog-product-image > svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-    .pphoto { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #fff; }
-    .dialog-product-image { position: relative; overflow: hidden; }
+    .pphoto { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #fff; filter: contrast(1.08) saturate(1.12) brightness(1.03); }
+    .pcredit { display: block; margin-top: 6px; font-size: 10px; } .pcredit a { color: var(--muted); }
+    .dialog-product-image { position: relative; overflow: hidden; height: 280px; }
     .product-card:hover .product-image .product-emoji { transform: scale(1.05); }`;
   document.head.append(st);
 
   renderFeatured();
 })();
-
