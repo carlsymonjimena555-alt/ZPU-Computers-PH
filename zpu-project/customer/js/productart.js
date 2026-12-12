@@ -11,8 +11,11 @@
   const PHOTOS = {
     // "ZQORIX Vision VZ-560": "images/zqorix-vz-560.jpg",
   };
+  products.forEach(p => { if (PHOTOS[p.name]) p.image = PHOTOS[p.name]; });
 
-
+  // PHOTOS FOR EVERY PRODUCT: put photos in the images folder named like the list in photo-filenames.txt,
+  // then change false to true. Products without a photo file keep their picture.
+  const USE_PHOTO_FILES = false;
   const PHOTO_FOLDER = "images/";
   const PHOTO_EXT = "jpg";
 
@@ -57,84 +60,21 @@
 
   // A picture made for this exact product: part drawing in the brand colour + brand and model name
   function productSVG(p) {
-    const hue = brandHue(p.subcategory), acc = `hsl(${hue} 62% 36%)`, soft = `hsl(${hue} 45% 91%)`;
+    const hue = brandHue(p.brand), acc = `hsl(${hue} 62% 36%)`, soft = `hsl(${hue} 45% 91%)`;
     const art = (ART[p.subcategory] || "").split(T).join(acc);
     const model = clip(p.name.startsWith(p.brand) ? p.name.slice(p.brand.length).trim() : p.name, 26);
-    return `<svg class="pimg-svg" viewBox="0 0 240 152" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${esc(p.name)}">
+    return `<svg class="pimg-svg" viewBox="0 0 240 190" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${esc(p.name)}">
       <circle cx="120" cy="76" r="64" fill="${soft}"/>
       <g transform="translate(60 12) scale(1.08)">${art}</g>
+      <text x="120" y="148" text-anchor="middle" font-family="Inter,Arial,sans-serif" font-size="9" font-weight="800" letter-spacing="2" fill="${acc}">${esc(p.brand)}</text>
+      <text x="120" y="165" text-anchor="middle" font-family="Inter,Arial,sans-serif" font-size="11.5" font-weight="700" fill="${N}">${esc(model)}</text>
     </svg>`;
   }
 
-  // Real photos from Wikimedia Commons (needs internet), one search per category/subcategory.
-  // Results whose file name mentions a brand are skipped, so the photos are generic and unbranded.
-  const SEARCH = {
-    "Processors": "CPU processor chip",
-    "Motherboards": "computer motherboard",
-    "Memory": "DDR4 RAM module",
-    "Graphics Cards": "graphics card GPU",
-    "Storage": "SSD solid state drive",
-    "Power Supplies": "ATX power supply unit",
-    "Cases": "computer case tower",
-    "CPU Coolers": "CPU cooler heatsink fan",
-    "Monitors": "computer monitor LCD",
-    "Keyboards": "computer keyboard",
-    "Mice": "computer mouse",
-    "Headsets": "headset headphones microphone",
-    "Mouse Pads": "mousepad",
-    "Webcams": "webcam",
-    "Desktop PCs": "desktop computer",
-    "Gaming PCs": "gaming computer tower",
-    "Laptops": "laptop computer",
-    "Bundles": "computer keyboard mouse set",
-    "Cables": "USB cable",
-    "Adapters and Hubs": "USB hub adapter"
-  };
-  const BRANDS = /intel|amd|ryzen|nvidia|geforce|radeon|asus|msi|gigabyte|corsair|logitech|razer|samsung|kingston|seagate|western ?digital|wd[_ -]|crucial|dell|hp[_ -]|lenovo|acer|apple|macbook|thinkpad|nzxt|cooler ?master|noctua|steelseries|hyperx|lg[_ -]|benq|aoc|viewsonic|sony|microsoft|anker|ugreen|belkin|g\.?skill|evga|zotac|sapphire|thermaltake|be ?quiet|seasonic|logo|advert|poster/i;
-  const cache = {};
-  try { Object.assign(cache, JSON.parse(localStorage.getItem("pphotos2") || "{}")); } catch (e) {}
-  const pending = {};
-  const wiki = f => encodeURIComponent(f.replace(/ /g, "_"));
-
-  function findPhoto(sub) {
-    if (cache[sub]) return Promise.resolve(cache[sub]);
-    if (pending[sub]) return pending[sub];
-    const q = SEARCH[sub] || sub;
-    const url = "https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrnamespace=6&gsrlimit=30" +
-      "&gsrsearch=" + encodeURIComponent(q + " filetype:bitmap") + "&prop=imageinfo&iiprop=url|size|mime&iiurlwidth=1200";
-    return pending[sub] = fetch(url).then(r => r.json()).then(j => {
-      const pages = Object.values((j.query && j.query.pages) || {});
-      const ok = pages
-        .filter(pg => pg.imageinfo && /jpe?g/.test(pg.imageinfo[0].mime) && pg.imageinfo[0].width >= 800 && pg.imageinfo[0].height >= 600 && !BRANDS.test(pg.title))
-        .sort((x, y) => x.index - y.index)[0];
-      if (!ok) return null;
-      const hit = { src: ok.imageinfo[0].thumburl || ok.imageinfo[0].url, page: ok.imageinfo[0].descriptionurl };
-      cache[sub] = hit;
-      try { localStorage.setItem("pphotos2", JSON.stringify(cache)); } catch (e) {}
-      return hit;
-    }).catch(() => null);
-  }
-
-  // Fill in any photo that is waiting (cards and pop-up). If nothing is found, the drawing stays.
-  function hydrate(root = document) {
-    root.querySelectorAll("img.pphoto[data-sub]:not([data-done])").forEach(img => {
-      img.dataset.done = "1";
-      findPhoto(img.dataset.sub).then(hit => {
-        if (!hit) return img.remove();
-        img.onerror = () => img.remove();
-        img.src = hit.src;
-        document.querySelectorAll(`.pcredit[data-sub="${img.dataset.sub}"] a`).forEach(a => a.href = hit.page);
-      });
-    });
-  }
-  new MutationObserver(() => hydrate()).observe(document.body, { childList: true, subtree: true });
-
   const artOf = p => {
-    const own = PHOTOS[p.name];
-    const img = own
-      ? `<img class="pphoto" src="${esc(own)}" alt="${esc(p.name)}" loading="lazy" onerror="this.remove()">`
-      : `<img class="pphoto" data-sub="${esc(p.subcategory)}" alt="${esc(p.subcategory)}" loading="lazy">`;
-    return productSVG(p) + img;
+    const src = p.image || (USE_PHOTO_FILES ? `${PHOTO_FOLDER}${slug(p.name)}.${PHOTO_EXT}` : "");
+    // If the photo file does not exist, it removes itself and the drawing stays
+    return productSVG(p) + (src ? `<img class="pphoto" src="${esc(src)}" alt="${esc(p.name)}" onerror="this.remove()">` : "");
   };
 
   // Swap the emoji on every product card
@@ -146,11 +86,7 @@
   openDetails = id => {
     _open(id);
     const p = findP(id), box = $(".dialog-product-image");
-    if (p && box) {
-      box.innerHTML = artOf(p);
-      if (!PHOTOS[p.name]) box.insertAdjacentHTML("afterend", `<small class="pcredit" data-sub="${esc(p.subcategory)}"><a href="https://commons.wikimedia.org/" target="_blank" rel="noopener">Photo: Wikimedia Commons (author and licence)</a></small>`);
-      hydrate();
-    }
+    if (p && box) box.innerHTML = artOf(p);
   };
 
   // Layout for the pictures
@@ -159,12 +95,11 @@
     .product-emoji { position: absolute; inset: 0; display: block; }
     .product-emoji > svg { width: 100%; height: 100%; display: block; }
     .dialog-product-image > svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-    .pphoto { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #fff; filter: contrast(1.1) saturate(1.15) brightness(1.04) drop-shadow(0 0 0 transparent); image-rendering: -webkit-optimize-contrast; }
-    .pcredit { display: block; margin-top: 6px; font-size: 10px; } .pcredit a { color: var(--muted); }
-    .dialog-product-image { position: relative; overflow: hidden; height: 280px; }
+    .pphoto { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #fff; }
+    .dialog-product-image { position: relative; overflow: hidden; }
     .product-card:hover .product-image .product-emoji { transform: scale(1.05); }`;
   document.head.append(st);
 
-  hydrate();
   renderFeatured();
 })();
+
