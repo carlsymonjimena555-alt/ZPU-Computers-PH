@@ -1070,6 +1070,13 @@ function ordersTable(list, withAction) {
   }).join("");
   return `<div class="acct-table-wrap"><table class="acct-table">${head}${rows}</table></div>`;
 }
+// Action column of Returns & refunds: the customer confirms the refund money arrived
+function refundAction(r) {
+  if (r.money_received_ts) return `<span class="acct-small" style="margin:0">✓ Money received</span>`;
+  if (r.status === "Refunded") return `<button type="button" class="money-received" data-money="${r.id}">Money received</button><span class="acct-small">Tap once the refund arrives</span>`;
+  if (r.status === "Approved" || r.status === "Received") return `<span class="acct-small" style="margin:0">Waiting for refund</span>`;
+  return "—";
+}
 function accountTablesHTML(mine) {
   // a cancelled order leaves Order history and is kept on its own Cancelled orders page
   const active = mine.filter(o => o.status !== "Cancelled"), cancelled = mine.filter(o => o.status === "Cancelled");
@@ -1077,10 +1084,10 @@ function accountTablesHTML(mine) {
     + `<div class="acct-link"><button type="button" class="soft-button" data-page-link="cancelled">Cancelled orders (${cancelled.length}) →</button></div>`;
   const refOf = no => (sbOrders.find(o => o.no === no) || {}).ref || "ZPU-" + no;
   const returns = !SB ? "" : `<div class="acct-section"><h3>Returns &amp; refunds</h3>` + (sbReturns.length
-    ? `<div class="acct-table-wrap"><table class="acct-table"><tr><th>Order</th><th>Item</th><th>Reason</th><th>Date</th><th>Status</th><th class="r">Refund</th></tr>${sbReturns.map(r =>
+    ? `<div class="acct-table-wrap"><table class="acct-table"><tr><th>Order</th><th>Item</th><th>Reason</th><th>Date</th><th>Status</th><th class="r">Refund</th><th>Action</th></tr>${sbReturns.map(r =>
         `<tr><td><b>${esc(refOf(r.order_no))}</b></td><td>${esc((r.order_items && r.order_items.name) || "Item")} ×${r.qty}${subTag(subOf(r.product_id))}</td><td>${esc(r.reason || "")}${r.note ? `<span class="acct-small">Shop note: ${esc(r.note)}</span>` : ""}</td>
         <td style="white-space:nowrap">${esc(new Date(Number(r.requested_ts)).toLocaleDateString("en-PH", { month: "short", day: "numeric", year: "numeric" }))}</td><td>${pill(r.status)}</td>
-        <td class="r">${r.status === "Refunded" ? `<b>${peso(r.refund_amount)}</b>` : "—"}</td></tr>`).join("")}</table></div>`
+        <td class="r">${r.status === "Refunded" ? `<b>${peso(r.refund_amount)}</b>` : "—"}</td><td>${refundAction(r)}</td></tr>`).join("")}</table></div>`
     : `<p class="notice">No return requests yet. Delivered orders have a "Return item" button.</p>`) + `</div>`;
   const ups = [];
   mine.forEach(o => (o.updates || []).forEach(u => ups.push({ ref: o.ref, ...u })));
@@ -1202,7 +1209,7 @@ document.addEventListener("click", e => {
   const b = e.target.closest(".cancel-order");
   if (b) sbCancelOrder(Number(b.dataset.cancel), b.dataset.ref);
 });
-document.head.insertAdjacentHTML("beforeend", "<style>.received-order{display:block;padding:7px 14px;border-radius:10px;border:0;background:var(--teal);color:#fff;font-weight:700;font-size:12px;cursor:pointer}.received-order:disabled{opacity:.6;cursor:default}</style>");
+document.head.insertAdjacentHTML("beforeend", "<style>.received-order,.money-received{display:block;padding:7px 14px;border-radius:10px;border:0;background:var(--teal);color:#fff;font-weight:700;font-size:12px;cursor:pointer}.received-order:disabled,.money-received:disabled{opacity:.6;cursor:default}</style>");
 document.addEventListener("click", e => {
   const b = e.target.closest(".received-order");
   if (b) sbReceiveOrder(Number(b.dataset.received), b.dataset.ref);
@@ -1282,6 +1289,16 @@ async function sbRequestReturn(no, ref) {
   };
   dlg.showModal();
 }
+document.addEventListener("click", async e => {
+  const b = e.target.closest(".money-received");
+  if (!b) return;
+  b.disabled = true; b.textContent = "Saving...";
+  const { error } = await SB.rpc("confirm_refund_received", { p_id: Number(b.dataset.money) });
+  if (error) { b.disabled = false; b.textContent = "Money received"; return showToast(error.message); }
+  showToast("Thank you! Your refund is confirmed.");
+  await sbLoadOrders(); renderAccount();
+});
+
 async function sbCancelOrder(no, ref) {
   const o = sbOrders.find(x => x.no === no);
   if (!o) return;
