@@ -356,6 +356,77 @@ function cardHTML(p) {
       </div></div></article>`;
 }
 
+// ---------- Specifications shown in the product pop-up ----------
+// Values written in the product name (capacity, speed, watts, size) come from the name.
+// The rest are SAMPLE specs by model level: replace them with your real ones.
+function specsOf(p) {
+  const n = p.name, has = re => re.test(n), get = re => (re.exec(n) || [])[1];
+  const model = +get(/(\d+)(?!.*\d)/) || 0;               // last number in the name
+  const lvl = Math.max(0, Math.min(4, model / 100 - 1));  // 100..500 -> 0..4
+  if (p.category === SYS && has(/\(.*\)/)) {
+    return get(/\((.*)\)/).split(/,\s*|\s\+\s/).map(x => [
+      / PC$|monitor/.test(x) ? "Includes" : /Core|Prime|Titan/.test(x) ? "Processor" : /Vision V|Phantom|Nova/.test(x) ? "Graphics" : /SSD|NVMe/i.test(x) ? "Storage"
+        : /DDR|^\d+GB$/.test(x) && parseInt(x, 10) <= 64 ? "Memory" : /GB|TB/.test(x) ? "Storage" : "Includes", x]);
+  }
+  switch (p.subcategory) {
+    case "Processors": {
+      const t = +get(/-?[A-Z](\d+)-\d/) || 5, i = { 3: 0, 5: 1, 7: 2, 9: 3, 12: 4 }[t] ?? 1, plus = /-2\d0/.test(n) ? 0.2 : 0;
+      return [["Cores / threads", ["4 / 8", "6 / 12", "8 / 16", "12 / 24", "16 / 32"][i]], ["Base clock", ([3.4, 3.5, 3.6, 3.7, 3.8][i] + plus).toFixed(1) + " GHz"],
+        ["Boost clock", ([4.1, 4.4, 4.8, 5.1, 5.4][i] + plus).toFixed(1) + " GHz"], ["Cache", [12, 18, 32, 40, 64][i] + " MB"], ["Power (TDP)", [65, 65, 95, 105, 125][i] + " W"]];
+    }
+    case "Graphics Cards": {
+      const i = Math.max(0, Math.min(9, Math.floor(model / 100) - 1));
+      return [["Video memory", [4, 6, 8, 8, 12, 12, 16, 16, 20, 24][i] + " GB GDDR6"], ["Boost clock", 1700 + i * 100 + " MHz"],
+        ["Power draw", [75, 100, 130, 160, 200, 220, 250, 285, 320, 360][i] + " W"], ["Ports", "HDMI, 3x DisplayPort"]];
+    }
+    case "Memory": return [["Type", get(/(DDR\d)/)], ["Capacity", get(/(\d+)GB/) + " GB"], ["Speed", model + " MHz"], ["Form factor", "DIMM (desktop)"]];
+    case "Storage": {
+      const t = has(/NVMe/) ? "NVMe SSD" : has(/SATA/) ? "SATA SSD" : "HDD";
+      return [["Type", t], ["Capacity", get(/(\d+(?:GB|TB))/)], ["Interface", t === "NVMe SSD" ? "M.2 PCIe" : "SATA III 6 Gb/s"],
+        [t === "HDD" ? "Spindle speed" : "Read speed", t === "HDD" ? "7200 RPM" : t === "NVMe SSD" ? "Up to 3500 MB/s" : "Up to 550 MB/s"]];
+    }
+    case "Motherboards": {
+      const c = get(/([ABXZ]\d{3})/), old = ["A320", "A520", "B450", "B550", "X570"].includes(c), big = /^[XZ]/.test(c);
+      return [["Chipset", c], ["Memory support", old ? "DDR4" : "DDR5"], ["Form factor", big ? "ATX" : "Micro-ATX"], ["RAM slots", big || /^B[56]/.test(c) ? "4" : "2"]];
+    }
+    case "Power Supplies": return [["Wattage", model + " W"], ["Efficiency", model >= 850 ? "80+ Gold" : "80+ Bronze"], ["Form factor", "ATX"], ["Fan", "120 mm"]];
+    case "Cases": return [["Case type", model > 600 ? "Full tower" : "Mid tower"], ["Board support", model > 600 ? "E-ATX, ATX, Micro-ATX" : "ATX, Micro-ATX"],
+      ["Included fans", String(Math.min(6, 1 + Math.floor(model / 200)))], ["Side panel", model >= 300 ? "Tempered glass" : "Steel"]];
+    case "CPU Coolers": {
+      const liquid = has(/Liquid|Aqua/);
+      return [["Cooling type", liquid ? "Liquid (AIO)" : "Air"], [liquid ? "Radiator size" : "Fan size class", model + " mm"], ["Lighting", model >= 160 ? "RGB" : "None"]];
+    }
+    case "Monitors": {
+      const s = /(\d+) (HD|FHD|QHD|UltraWide|\d+Hz)$/.exec(n) || [], hz = /Hz/.test(s[2]) ? s[2] : "75Hz";
+      return [["Screen size", s[1] + " inches"], ["Resolution", s[2] === "HD" ? "1366 x 768" : s[2] === "UltraWide" ? "3440 x 1440" : s[2] === "QHD" || (+s[1] >= 27) ? "2560 x 1440" : "1920 x 1080"],
+        ["Refresh rate", hz.replace("Hz", " Hz")], ["Ports", "HDMI, DisplayPort"]];
+    }
+    case "Keyboards": { const m = has(/Mechanical/); return [["Switch type", m ? "Mechanical" : "Membrane"], ["Connection", "USB wired"], ["Backlight", m ? "RGB" : lvl >= 2 ? "Single colour" : "None"]]; }
+    case "Mice": return [["Sensor", "Optical"], ["Max DPI", String([1600, 3200, 4800, 6400, 8000][lvl] * (has(/ (Pro|Precision) /) ? 2 : 1))], ["Buttons", String(3 + lvl)], ["Connection", "USB wired"]];
+    case "Headsets": return [["Sound", has(/Surround/) ? "7.1 virtual surround" : "Stereo"], ["Driver size", (lvl >= 2 ? 50 : 40) + " mm"], ["Microphone", "Yes"], ["Connection", lvl >= 2 || has(/Surround/) ? "USB" : "3.5 mm jack"]];
+    case "Mouse Pads": {
+      const big = has(/Extended/);
+      return [["Size", big ? "800 x 300 mm" : ["250 x 210", "300 x 250", "350 x 280", "400 x 320", "450 x 400"][lvl] + " mm"], ["Thickness", (lvl >= 2 ? 4 : 3) + " mm"], ["Surface", "Cloth, rubber base"]];
+    }
+    case "Webcams": return [["Resolution", lvl >= 3 ? "1440p" : lvl >= 1 ? "1080p" : "720p"], ["Frame rate", (has(/Stream/) && lvl >= 2 ? 60 : 30) + " fps"], ["Microphone", "Built-in"], ["Connection", "USB"]];
+    case "Cables": {
+      const t = get(/^\S+ (USB-C|USB-A|HDMI|DisplayPort|Display|SATA|Ethernet)/);
+      return [["Connector", t === "Display" ? "DisplayPort" : t], ["Length", get(/(\d+)M$/) + " m"],
+        ["Standard", { "USB-C": "Up to 60 W charging", "USB-A": "USB 3.0", HDMI: "HDMI 2.0, 4K", SATA: "SATA III", Ethernet: "Cat6" }[t] || "DisplayPort 1.4"]];
+    }
+    case "Adapters and Hubs": {
+      const ports = get(/(\d)-Port/) || (has(/Multiport/) ? "Multiple" : "");
+      return [["Function", n.slice(p.brand.length).trim()], ...(ports ? [["Ports", ports]] : []), ["Setup", "Plug and play"]];
+    }
+    case "Laptops": return [["Device", "Laptop"], ["Memory", (get(/(\d+)GB/) || "8") + " GB"]];
+    default: return [["Type", p.subcategory]];
+  }
+}
+function specsHTML(p) {
+  return `<div class="spec-list"><b>Specifications</b>${specsOf(p).map(([k, v]) => `<div><span>${esc(k)}</span><strong>${esc(v)}</strong></div>`).join("")}</div>`;
+}
+document.head.insertAdjacentHTML("beforeend", "<style>.spec-list{margin:14px 0 18px;font-size:13px}.spec-list div{display:flex;justify-content:space-between;gap:16px;padding:7px 0;border-bottom:1px solid #d5dde4}.spec-list span{color:var(--muted)}.spec-list strong{text-align:right}</style>");
+
 function openDetails(id) {
   const p = findP(id);
   if (!p) return;
@@ -363,7 +434,7 @@ function openDetails(id) {
     <h2>${esc(p.name)}</h2><div class="dialog-product-image">${p.icon}</div>
     <p class="muted">${esc(p.brand)} · ${p.stock ? p.stock + " in stock" : "Out of stock"}</p>
     <div class="dialog-price">${peso(p.price)}${p.old ? `<span class="old-price">${peso(p.old)}</span>` : ""}</div>
-    <p class="muted">A reliable ${esc(p.subcategory.toLowerCase())} option from ${esc(p.brand)}, good for new builds, upgrades and replacements.</p>
+    ${specsHTML(p)}
     <button class="primary-button full-button" data-pa="add" data-id="${p.id}" ${p.stock ? "" : "disabled"}>Add to cart</button>`;
   $("#product-dialog").showModal();
 }
