@@ -66,23 +66,75 @@
     </svg>`;
   }
 
-  // Real photos of PC components from Wikimedia Commons (needs internet). Credit is shown in the pop-up.
-  const COMMONS = {
-    "Processors": "Cpu-processor.jpg",
-    "Motherboards": "Computer Motherboard Closeup.jpg",
-    "Memory": "RAM Module (SDRAM-DDR4).jpg",
-    "Graphics Cards": "PCI-E Geforce 6600.jpg",
-    "Storage": "M.2 2230 M-key SSD in comparison with Micro-SD card.jpg",
-    "Power Supplies": "Full modular ATX power supply unit.jpg",
-    "Cases": "Computer case - Full Tower.jpg",
-    "CPU Coolers": "CPU fan and heatsink.jpg"
+  // Real photos from Wikimedia Commons (needs internet), one search per category/subcategory.
+  // Results whose file name mentions a brand are skipped, so the photos are generic and unbranded.
+  const SEARCH = {
+    "Processors": "CPU processor chip",
+    "Motherboards": "computer motherboard",
+    "Memory": "DDR4 RAM module",
+    "Graphics Cards": "graphics card GPU",
+    "Storage": "SSD solid state drive",
+    "Power Supplies": "ATX power supply unit",
+    "Cases": "computer case tower",
+    "CPU Coolers": "CPU cooler heatsink fan",
+    "Monitors": "computer monitor LCD",
+    "Keyboards": "computer keyboard",
+    "Mice": "computer mouse",
+    "Headsets": "headset headphones microphone",
+    "Mouse Pads": "mousepad",
+    "Webcams": "webcam",
+    "Desktop PCs": "desktop computer",
+    "Gaming PCs": "gaming computer tower",
+    "Laptops": "laptop computer",
+    "Bundles": "computer keyboard mouse set",
+    "Cables": "USB cable",
+    "Adapters and Hubs": "USB hub adapter"
   };
+  const BRANDS = /intel|amd|ryzen|nvidia|geforce|radeon|asus|msi|gigabyte|corsair|logitech|razer|samsung|kingston|seagate|western ?digital|wd[_ -]|crucial|dell|hp[_ -]|lenovo|acer|apple|macbook|thinkpad|nzxt|cooler ?master|noctua|steelseries|hyperx|lg[_ -]|benq|aoc|viewsonic|sony|microsoft|anker|ugreen|belkin|g\.?skill|evga|zotac|sapphire|thermaltake|be ?quiet|seasonic|logo|advert|poster/i;
+  const cache = {};
+  try { Object.assign(cache, JSON.parse(localStorage.getItem("pphotos2") || "{}")); } catch (e) {}
+  const pending = {};
   const wiki = f => encodeURIComponent(f.replace(/ /g, "_"));
+
+  function findPhoto(sub) {
+    if (cache[sub]) return Promise.resolve(cache[sub]);
+    if (pending[sub]) return pending[sub];
+    const q = SEARCH[sub] || sub;
+    const url = "https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrnamespace=6&gsrlimit=30" +
+      "&gsrsearch=" + encodeURIComponent(q + " filetype:bitmap") + "&prop=imageinfo&iiprop=url|size|mime&iiurlwidth=1200";
+    return pending[sub] = fetch(url).then(r => r.json()).then(j => {
+      const pages = Object.values((j.query && j.query.pages) || {});
+      const ok = pages
+        .filter(pg => pg.imageinfo && /jpe?g/.test(pg.imageinfo[0].mime) && pg.imageinfo[0].width >= 800 && pg.imageinfo[0].height >= 600 && !BRANDS.test(pg.title))
+        .sort((x, y) => x.index - y.index)[0];
+      if (!ok) return null;
+      const hit = { src: ok.imageinfo[0].thumburl || ok.imageinfo[0].url, page: ok.imageinfo[0].descriptionurl };
+      cache[sub] = hit;
+      try { localStorage.setItem("pphotos2", JSON.stringify(cache)); } catch (e) {}
+      return hit;
+    }).catch(() => null);
+  }
+
+  // Fill in any photo that is waiting (cards and pop-up). If nothing is found, the drawing stays.
+  function hydrate(root = document) {
+    root.querySelectorAll("img.pphoto[data-sub]:not([data-done])").forEach(img => {
+      img.dataset.done = "1";
+      findPhoto(img.dataset.sub).then(hit => {
+        if (!hit) return img.remove();
+        img.onerror = () => img.remove();
+        img.src = hit.src;
+        document.querySelectorAll(`.pcredit[data-sub="${img.dataset.sub}"] a`).forEach(a => a.href = hit.page);
+      });
+    });
+  }
+  new MutationObserver(() => hydrate()).observe(document.body, { childList: true, subtree: true });
+
   const artOf = p => {
-    const f = COMMONS[p.subcategory];
-    const src = PHOTOS[p.name] || (f ? `https://commons.wikimedia.org/wiki/Special:FilePath/${wiki(f)}?width=900` : `${PHOTO_FOLDER}${slug(p.subcategory)}.${PHOTO_EXT}`);
-    // If a photo cannot load, it removes itself and the drawing stays
-    return productSVG(p) + `<img class="pphoto" src="${esc(src)}" alt="${esc(p.name)}" loading="lazy" onerror="this.remove()">`;
+    const own = PHOTOS[p.name];
+    const img = own
+      ? `<img class="pphoto" src="${esc(own)}" alt="${esc(p.name)}" loading="lazy" onerror="this.remove()">`
+      : `<img class="pphoto" data-sub="${esc(p.subcategory)}" alt="${esc(p.subcategory)}" loading="lazy">`;
+    return productSVG(p) + img;
   };
 
   // Swap the emoji on every product card
@@ -94,9 +146,11 @@
   openDetails = id => {
     _open(id);
     const p = findP(id), box = $(".dialog-product-image");
-    if (p && box) box.innerHTML = artOf(p);
-    const f = p && COMMONS[p.subcategory];
-    if (f && box) box.insertAdjacentHTML("afterend", `<small class="pcredit"><a href="https://commons.wikimedia.org/wiki/File:${wiki(f)}" target="_blank" rel="noopener">Photo: Wikimedia Commons (author and licence)</a></small>`);
+    if (p && box) {
+      box.innerHTML = artOf(p);
+      if (!PHOTOS[p.name]) box.insertAdjacentHTML("afterend", `<small class="pcredit" data-sub="${esc(p.subcategory)}"><a href="https://commons.wikimedia.org/" target="_blank" rel="noopener">Photo: Wikimedia Commons (author and licence)</a></small>`);
+      hydrate();
+    }
   };
 
   // Layout for the pictures
@@ -105,11 +159,12 @@
     .product-emoji { position: absolute; inset: 0; display: block; }
     .product-emoji > svg { width: 100%; height: 100%; display: block; }
     .dialog-product-image > svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-    .pphoto { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #fff; filter: contrast(1.08) saturate(1.12) brightness(1.03); }
+    .pphoto { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #fff; filter: contrast(1.1) saturate(1.15) brightness(1.04) drop-shadow(0 0 0 transparent); image-rendering: -webkit-optimize-contrast; }
     .pcredit { display: block; margin-top: 6px; font-size: 10px; } .pcredit a { color: var(--muted); }
     .dialog-product-image { position: relative; overflow: hidden; height: 280px; }
     .product-card:hover .product-image .product-emoji { transform: scale(1.05); }`;
   document.head.append(st);
 
+  hydrate();
   renderFeatured();
 })();
