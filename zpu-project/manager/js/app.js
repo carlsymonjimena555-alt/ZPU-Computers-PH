@@ -60,6 +60,7 @@ const NAV = [
   ['suppliers', 'Suppliers', '◫', ['admin']],
   ['orders', 'Orders', '▭', ['admin', 'staff']],
   ['returns', 'Returns', '↩', ['admin', 'staff']],
+  ['returned', 'Returned items', '⊘', ['admin', 'staff']],
   ['reports', 'Reports', '▥', ['admin', 'staff']],
   ['expenses', 'Expenses', '₱', ['admin']],
   ['users', 'Users', '☺', ['admin']],
@@ -151,7 +152,7 @@ function go(v, keep) {
   ui.view = v; ui.page = 0; render(); window.scrollTo(0, 0);
   const m = $('#main'); m.classList.remove('enter'); void m.offsetWidth; m.classList.add('enter'); // replay the short page fade
   if (v === 'users') loadUsers();
-  if (v === 'returns' || v === 'reports') loadReturns();
+  if (v === 'returns' || v === 'returned' || v === 'reports') loadReturns();
   if (v === 'expenses') loadExpenses();
 }
 function render() {
@@ -379,7 +380,7 @@ const VIEWS = {
     const rank = Object.entries(per).map(([id, d]) => ({ p: db.products.find(x => x.id == id) || { name: d.name || 'Removed product' }, ...d })).sort((a, b) => b.v - a.v);
     const bars = (rows, fmt) => { const m = Math.max(...rows.map(r => r.n), 1); return rows.map(r => `<div class="bar ${r.id ? 'click' : ''}" ${r.id ? `onclick="productDetail(${r.id})"` : ''}><div><b style="font-size:12px">${esc(r.l)}</b><small>${esc(r.s || '')}</small></div><div class="t"><i style="width:${r.n / m * 100}%"></i></div><div class="v">${fmt(r.n)}</div></div>`).join('') || '<div class="empty">No records for this period.</div>'; };
     const rr = ui.returns.filter(x => inPeriod(Number(x.requested_ts), p));
-    const refunded = rr.filter(x => x.status === 'Refunded').reduce((t, x) => t + Number(x.refund_amount), 0);
+    const refunded = rr.filter(x => retStatus(x) === 'Returned').reduce((t, x) => t + Number(x.refund_amount), 0);
     const byProd = {}; rr.filter(x => x.status !== 'Rejected').forEach(x => { const k = x.product_id || retItem(x); (byProd[k] = byProd[k] || { id: x.product_id, name: retItem(x), q: 0 }).q += x.qty; });
     const retRows = Object.values(byProd).sort((a, b) => b.q - a.q).map(d => ({ id: d.id, l: d.name, s: 'returned', n: d.q }));
     const sub = t => `<p class="eyebrow" style="margin:22px 0 8px">${t}</p>`;
@@ -391,7 +392,7 @@ const VIEWS = {
       ret: ['Returns & refunds', 'Requests, refunds and returned items', rr.length + ' returns',
         `<div class="row"><div><b>Refunded</b><small>Money returned to customers</small></div><div><b>${peso(refunded)}</b></div></div>
          <div class="row"><div><b>Waiting for review</b><small>New requests not handled yet</small></div><div><b>${rr.filter(x => x.status === 'Requested').length}</b></div></div>
-         ${sub('By status')}${bars(RETURN_STATUSES.map(st => ({ l: st, n: rr.filter(x => x.status === st).length })), n => n + ' returns')}
+         ${sub('By status')}${bars(RETURN_STATUSES.map(st => ({ l: st, n: rr.filter(x => retStatus(x) === st).length })), n => n + ' returns')}
          ${sub('Most returned products')}${bars(retRows, n => n + ' units')}`]
     };
     const ic = { sales: '▥', product: '▥', inv: '▤', vol: '▭', ret: '↩' }, cur = R[ui.repTab];
@@ -410,14 +411,27 @@ const VIEWS = {
  
   returns() {
     const q = ui.q.toLowerCase();
-    const list = sorter('returns', ui.returns.filter(r => (!ui.retStatus || r.status === ui.retStatus) &&
+    const list = sorter('returns', ui.returns.filter(r => (!ui.retStatus || retStatus(r) === ui.retStatus) &&
       (!q || ('#zpu-' + r.order_no).includes(q) || retItem(r).toLowerCase().includes(q) || retCustomer(r).toLowerCase().includes(q) || String(r.reason || '').toLowerCase().includes(q))));
     const rows = pageOf(list);
-    return head('Returns & refunds', 'Review return requests, receive items back in stock and refund customers. Select a return for details.', '<button class="btn ghost" onclick="exportReturns()">Export CSV</button>') + `
+    return head('Returns & refunds', 'Review return requests, receive the item and refund the customer. Returned items never go back into stock. Select a return for details.', '<button class="btn ghost" onclick="exportReturns()">Export CSV</button>') + `
     <div class="card"><div class="tools"><input class="grow" id="rq2" type="text" placeholder="Search order, customer, product or reason" value="${esc(ui.q)}" oninput="upd('q',this.value,'#rq2')">
       <select onchange="upd('retStatus',this.value)"><option value="">All statuses</option>${RETURN_STATUSES.map(s => `<option ${ui.retStatus === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
     <table class="tbl"><tr>${sth('returns', 'id', 'Return')}${sth('returns', 'order_no', 'Order')}<th>Customer</th><th>Product</th>${sth('returns', 'qty', 'Qty')}<th>Reason</th>${sth('returns', 'refund_amount', 'Refund')}${sth('returns', 'status', 'Status')}</tr>
-    ${rows.map(r => `<tr class="click" onclick="returnDetail(${r.id})"><td><b>R-${r.id}</b><small>${when(Number(r.requested_ts))}</small></td><td>#ZPU-${r.order_no}</td><td>${esc(retCustomer(r))}</td><td>${esc(retItem(r))}</td><td>${r.qty}</td><td>${esc(r.reason || '')}</td><td><b>${peso(r.refund_amount)}</b></td><td>${pill(RETURN_CLS[r.status], r.status)}</td></tr>`).join('') || `<tr><td colspan="8"><div class="empty"><b>${SBON ? (ui.returnsErr ? 'Could not load returns' : 'No returns found') : 'Returns need Supabase'}</b>${SBON ? esc(ui.returnsErr || 'Return requests from customers appear here.') : 'Connect Supabase in shared/config.js to use returns.'}</div></td></tr>`}</table>${pager(list.length)}</div>`;
+    ${rows.map(r => `<tr class="click" onclick="returnDetail(${r.id})"><td><b>R-${r.id}</b><small>${when(Number(r.requested_ts))}</small></td><td>#ZPU-${r.order_no}</td><td>${esc(retCustomer(r))}</td><td>${esc(retItem(r))}</td><td>${r.qty}</td><td>${esc(r.reason || '')}</td><td><b>${peso(r.refund_amount)}</b></td><td>${pill(RETURN_CLS[retStatus(r)], retStatus(r))}</td></tr>`).join('') || `<tr><td colspan="8"><div class="empty"><b>${SBON ? (ui.returnsErr ? 'Could not load returns' : 'No returns found') : 'Returns need Supabase'}</b>${SBON ? esc(ui.returnsErr || 'Return requests from customers appear here.') : 'Connect Supabase in shared/config.js to use returns.'}</div></td></tr>`}</table>${pager(list.length)}</div>`;
+  },
+  returned() {
+    const q = ui.q.toLowerCase();
+    const all = ui.returns.filter(r => retStatus(r) === 'Returned');
+    const list = sorter('returned', all.filter(r => !q || ('#zpu-' + r.order_no).includes(q) || retItem(r).toLowerCase().includes(q) || retCustomer(r).toLowerCase().includes(q) || String(r.reason || '').toLowerCase().includes(q)));
+    const rows = pageOf(list);
+    const units = all.reduce((s, r) => s + Number(r.qty || 0), 0), money$ = all.reduce((s, r) => s + Number(r.refund_amount || 0), 0);
+    return head('Returned items', 'Products that were returned and refunded. They are never added back to stock or inventory.', '<button class="btn ghost" onclick="exportReturned()">Export CSV</button>') + `
+    <div class="card"><div class="row"><div><b>Returned units</b><small>Removed from sellable stock for good</small></div><div><b>${units}</b></div></div>
+    <div class="row"><div><b>Total refunded</b><small>Money sent back to customers</small></div><div><b>${peso(money$)}</b></div></div></div>
+    <div class="card"><div class="tools"><input class="grow" id="rq3" type="text" placeholder="Search order, customer, product or reason" value="${esc(ui.q)}" oninput="upd('q',this.value,'#rq3')"></div>
+    <table class="tbl"><tr>${sth('returned', 'id', 'Return')}${sth('returned', 'order_no', 'Order')}<th>Customer</th><th>Product</th>${sth('returned', 'qty', 'Qty')}<th>Reason</th>${sth('returned', 'refund_amount', 'Refunded')}<th>Stock</th></tr>
+    ${rows.map(r => `<tr class="click" onclick="returnDetail(${r.id})"><td><b>R-${r.id}</b><small>${when(Number(r.requested_ts))}</small></td><td>#ZPU-${r.order_no}</td><td>${esc(retCustomer(r))}</td><td>${esc(retItem(r))}</td><td>${r.qty}</td><td>${esc(r.reason || '')}</td><td><b>${peso(r.refund_amount)}</b></td><td>${pill('Cancelled', 'Not restocked')}</td></tr>`).join('') || `<tr><td colspan="8"><div class="empty"><b>${SBON ? (ui.returnsErr ? 'Could not load returns' : 'No returned items yet') : 'Returned items need Supabase'}</b>${SBON ? esc(ui.returnsErr || 'Items that were received back and refunded appear here.') : 'Connect Supabase in shared/config.js to use returns.'}</div></td></tr>`}</table>${pager(list.length)}</div>`;
   },
   expenses() {
     const q = ui.q.toLowerCase();
@@ -493,7 +507,7 @@ function editProduct(id) {
   });
 }
 function adjustStock(pid) {
-  modal('Adjust stock', [{ n: 'pid', l: 'Product', search: true, pool: db.products, v: pid, p: 'Search name, brand, category, or SKU' }, { n: 'delta', l: 'Change in units (use a minus sign to remove)', t: 'number' }, { n: 'reason', l: 'Reason', opts: ['Restock', 'Damaged', 'Returned', 'Count correction'].map(x => [x, x]) }], 'Apply adjustment', d => {
+  modal('Adjust stock', [{ n: 'pid', l: 'Product', search: true, pool: db.products, v: pid, p: 'Search name, brand, category, or SKU' }, { n: 'delta', l: 'Change in units (use a minus sign to remove)', t: 'number' }, { n: 'reason', l: 'Reason', opts: ['Restock', 'Damaged', 'Count correction'].map(x => [x, x]) }], 'Apply adjustment', d => {
     const p = db.products.find(x => x.id == d.pid), n = parseInt(d.delta, 10);
     if (!p) return 'Search for a product and select it from the list.';
     if (!n) return 'Enter a number other than zero.';
@@ -859,8 +873,12 @@ async function autoAdvanceOrders() {
 setInterval(() => { if (!document.hidden) { autoAdvanceOrders(); loadReturns(); } }, 60000);
 
 // ---------- Returns & refunds ----------
-const RETURN_STATUSES = ['Requested', 'Approved', 'Received', 'Refunded', 'Rejected'];
-const RETURN_CLS = { Requested: 'Pending', Approved: 'Processing', Received: 'Out for delivery', Refunded: 'Completed', Rejected: 'Cancelled' };
+const RETURN_STATUSES = ['Requested', 'Approved', 'Returned', 'Rejected'];
+const RETURN_CLS = { Requested: 'Pending', Approved: 'Processing', Received: 'Out for delivery', Returned: 'Completed', Rejected: 'Cancelled' };
+// Older rows may still say "Refunded"; the manager side always shows that as "Returned".
+const retStatus = r => r.status === 'Refunded' ? 'Returned' : r.status;
+// Fixed message for the customer. Managers cannot edit it.
+const RETURN_THANKS = 'Thank you for shopping with us, and we apologize for any inconvenience!';
 const retItem = r => (r.order_items && r.order_items.name) || (db.products.find(p => p.id === r.product_id) || {}).name || 'Item';
 const retCustomer = r => (db.orders.find(o => o.no === r.order_no) || {}).customer || '';
 const openReturns = () => ui.returns.filter(r => r.status === 'Requested').length;
@@ -874,43 +892,57 @@ async function loadReturns() {
   } catch (e) { ui.returnsErr = e.message || String(e); }
   if ($('#modal').hidden) softRender();
 }
-async function returnAction(r, action, amount = null, note = null) {
+async function returnAction(r, action, amount = null, note = null, quiet = false) {
   const { error } = await ZSB.client.rpc('process_return', { p_id: r.id, p_action: action, p_amount: amount, p_note: note });
   if (error) { toast(error.message); return error.message; }
-  log('Return ' + { approve: 'approved', reject: 'rejected', received: 'received', refund: 'refunded' }[action], '#ZPU-' + r.order_no + ' · R-' + r.id);
-  toast('Return updated');
-  await loadReturns();
-  if (action === 'received') { try { const x = await ZSB.refresh('products'); if (x && x !== 'busy') ZSB.onRemote('products', x); } catch (e) { /* the next refresh picks it up */ } }
+  if (!quiet) {
+    log('Return ' + { approve: 'approved', reject: 'rejected', received: 'received', refund: 'returned and refunded' }[action], '#ZPU-' + r.order_no + ' · R-' + r.id);
+    toast('Return updated');
+    await loadReturns();
+  }
   return '';
+}
+// One step: item received -> money goes back to the customer. The item is NOT added back to stock.
+async function completeReturn(r) {
+  const amount = Number(r.refund_amount) || 0;
+  if (r.status === 'Approved') { const e = await returnAction(r, 'received', null, null, true); if (e) return e; }
+  const e2 = await returnAction(r, 'refund', amount, RETURN_THANKS, true);
+  if (e2) { await loadReturns(); return e2; }
+  log('Return received and refunded', '#ZPU-' + r.order_no + ' · R-' + r.id + ' · ' + peso(amount) + ' · not restocked');
+  toast('Item received and ' + peso(amount) + ' refunded');
+  await loadReturns();
+  return '';
+}
+function confirmReturn(r) {
+  const o = db.orders.find(x => x.no === r.order_no) || {}, online = /\(Paid\)/.test(o.pay || '');
+  panel('Receive item and refund', `<p class="muted">Confirm that the returned item <b>${esc(retItem(r))} × ${r.qty}</b> has been received. <b>${peso(r.refund_amount)}</b> is refunded to the customer right away${online ? ' (credited to their wallet)' : ' (cash on delivery: hand the money to the customer yourself)'}.</p>
+    <p class="muted"><b>The item will not go back into stock or inventory.</b></p>
+    <div class="kv"><span>Message to customer</span><b style="text-align:right;max-width:260px">${RETURN_THANKS}</b></div>`,
+    [{ l: 'Cancel' }, { l: 'Receive & refund', c: '', fn: () => completeReturn(r) }]);
 }
 function returnDetail(id) {
   const r = ui.returns.find(x => x.id === id); if (!r) return;
   const o = db.orders.find(x => x.no === r.order_no) || {};
-  const btns = [{ l: 'Close' }];
-  if (r.status === 'Requested') btns.push({ l: 'Approve', c: '', fn: () => returnAction(r, 'approve') }, { l: 'Reject', c: 'danger', fn: () => rejectReturn(r) });
-  if (r.status === 'Approved') btns.push(
-    { l: 'Mark item received', c: '', fn: () => panel('Please confirm', `<p class="muted">Mark the returned item as received?${r.restock && r.product_id ? ' It goes back into stock.' : ''}</p>`, [{ l: 'Cancel' }, { l: 'Mark received', c: '', fn: () => returnAction(r, 'received') }]) },
-    { l: 'Refund', c: '', fn: () => refundReturn(r) }, { l: 'Reject', c: 'danger', fn: () => rejectReturn(r) });
-  if (r.status === 'Received') btns.push({ l: 'Refund', c: '', fn: () => refundReturn(r) });
+  const st = retStatus(r), btns = [{ l: 'Close' }];
+  if (st === 'Requested') btns.push({ l: 'Approve', c: '', fn: () => returnAction(r, 'approve') }, { l: 'Reject', c: 'danger', fn: () => rejectReturn(r) });
+  if (st === 'Approved') btns.push({ l: 'Receive item & refund', c: '', fn: () => confirmReturn(r) }, { l: 'Reject', c: 'danger', fn: () => rejectReturn(r) });
+  if (st === 'Received') btns.push({ l: 'Refund', c: '', fn: () => confirmReturn(r) });
+  // Returned and Rejected are locked: no more actions.
   const online = /\(Paid\)/.test(o.pay || '');
   panel(`Return R-${r.id}`, `<p class="muted">Requested ${when(Number(r.requested_ts))}</p>
     <div class="kv"><span>Order</span><b>#ZPU-${r.order_no}</b></div><div class="kv"><span>Customer</span><b>${esc(retCustomer(r))}</b></div>
     <div class="kv"><span>Product</span><b>${esc(retItem(r))} × ${r.qty}</b></div><div class="kv"><span>Reason</span><b style="text-align:right">${esc(r.reason || '')}</b></div>
-    <div class="kv"><span>Payment method</span><b>${esc(o.pay || '')}</b></div><div class="kv"><span>Status</span>${pill(RETURN_CLS[r.status], r.status)}</div>
-    <div class="kv"><span>Refund amount</span><b>${peso(r.refund_amount)}</b></div>${r.processed_by ? `<div class="kv"><span>Handled by</span><b>${esc(r.processed_by)}</b></div>` : ''}${r.note ? `<div class="kv"><span>Note</span><b style="text-align:right">${esc(r.note)}</b></div>` : ''}
-    ${r.status === 'Approved' || r.status === 'Received' ? `<p class="muted" style="margin-top:10px">${online ? 'This order was paid online, so the refund is credited to the customer\'s wallet.' : 'This order was cash on delivery: give the customer their refund yourself, then press Refund to record it.'}</p>` : ''}`, btns);
+    <div class="kv"><span>Payment method</span><b>${esc(o.pay || '')}</b></div><div class="kv"><span>Status</span>${pill(RETURN_CLS[st], st)}</div>
+    <div class="kv"><span>Refund amount</span><b>${peso(r.refund_amount)}</b></div>${r.processed_by ? `<div class="kv"><span>Handled by</span><b>${esc(r.processed_by)}</b></div>` : ''}${r.note ? `<div class="kv"><span>Message to customer</span><b style="text-align:right">${esc(r.note)}</b></div>` : ''}
+    ${st === 'Returned' ? '<p class="muted" style="margin-top:10px">This item was returned and refunded. It is not added back to stock.</p>' : ''}
+    ${st === 'Approved' || st === 'Received' ? `<p class="muted" style="margin-top:10px">When the item is received, the refund is sent right away (${online ? 'credited to the customer\'s wallet' : 'cash on delivery: give the customer their money yourself'}). The item does not go back into stock.</p>` : ''}`, btns);
 }
 function rejectReturn(r) {
   modal(`Reject return R-${r.id}`, [{ n: 'note', l: 'Reason for rejecting (optional)' }], 'Reject return', d => returnAction(r, 'reject', null, d.note));
 }
-function refundReturn(r) {
-  modal(`Refund return R-${r.id}`, [{ n: 'amount', l: 'Refund amount (₱)', t: 'number', min: 0, step: '0.01', v: r.refund_amount }, { n: 'note', l: 'Note (optional)' }], 'Refund', d => {
-    const a = Number(d.amount); if (!(a >= 0) || d.amount === '') return 'Enter a valid refund amount.';
-    return returnAction(r, 'refund', a, d.note);
-  });
-}
-const returnRows = list => [['Return', 'Order', 'Customer', 'Product', 'Qty', 'Reason', 'Status', 'Refund', 'Requested'], ...list.map(r => ['R-' + r.id, 'ZPU-' + r.order_no, retCustomer(r), retItem(r), r.qty, r.reason || '', r.status, r.refund_amount, new Date(Number(r.requested_ts)).toLocaleString('en-PH')])];
+const returnRows = list => [['Return', 'Order', 'Customer', 'Product', 'Qty', 'Reason', 'Status', 'Refund', 'Requested'], ...list.map(r => ['R-' + r.id, 'ZPU-' + r.order_no, retCustomer(r), retItem(r), r.qty, r.reason || '', retStatus(r), r.refund_amount, new Date(Number(r.requested_ts)).toLocaleString('en-PH')])];
 function exportReturns() { downloadCSV('zpu-returns.csv', returnRows(ui.returns)); }
+function exportReturned() { downloadCSV('zpu-returned-items.csv', returnRows(ui.returns.filter(r => retStatus(r) === 'Returned'))); }
 
 // ---------- Expenses (admin only) ----------
 const EXPENSE_CATEGORIES = ['Inventory purchase', 'Delivery', 'Rent', 'Utilities', 'Salaries', 'Marketing', 'Maintenance', 'Other'];
