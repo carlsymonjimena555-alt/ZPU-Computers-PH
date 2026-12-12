@@ -90,8 +90,8 @@
     },
     pos: {
       kind: 'list', table: 'purchase_orders', key: 'no', who: ['admin'], order: 'no',
-      from: r => ({ no: N(r.no), brand: r.brand, items: r.items || [], total: N(r.total), status: r.status, ts: N(r.ts), eta: N(r.eta), ...(r.received_ts == null ? {} : { receivedTs: N(r.received_ts) }), note: r.note || '' }),
-      to: o => ({ no: o.no, brand: o.brand, items: o.items || [], total: o.total, status: o.status, ts: o.ts, eta: o.eta == null ? null : o.eta, received_ts: o.receivedTs == null ? null : o.receivedTs, note: o.note || '' })
+      from: r => ({ no: N(r.no), brand: r.brand, items: r.items || [], total: N(r.total), status: r.status, ts: N(r.ts), eta: N(r.eta), ...(r.received_ts == null ? {} : { receivedTs: N(r.received_ts) }), note: r.note || '', extra: r.extra || {} }),
+      to: o => ({ no: o.no, brand: o.brand, items: o.items || [], total: o.total, status: o.status, ts: o.ts, eta: o.eta == null ? null : o.eta, received_ts: o.receivedTs == null ? null : o.receivedTs, note: o.note || '', extra: o.extra || {} })
     },
     jobs: {
       kind: 'list', table: 'jobs', key: 'no', who: ['admin', 'staff'], order: 'no',

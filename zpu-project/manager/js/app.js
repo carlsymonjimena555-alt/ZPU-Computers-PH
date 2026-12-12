@@ -149,6 +149,7 @@ $('#gsearch').onkeydown = e => { if (e.key === 'Enter') { ui.q = e.target.value;
 function go(v, keep) {
   if (!allowed(v)) v = 'dashboard';
   if (!keep && v !== ui.view) ui.q = ''; // a search belongs to the page it was typed on
+  if (v === 'suppliers') { autoAdvancePOs(true); ensureSupplierDefaults(); }
   ui.view = v; ui.page = 0; render(); window.scrollTo(0, 0);
   const m = $('#main'); m.classList.remove('enter'); void m.offsetWidth; m.classList.add('enter'); // replay the short page fade
   if (v === 'users') loadUsers();
@@ -661,10 +662,41 @@ function exportOrders() { downloadCSV('zpu-orders.csv', orderRows(db.orders)); }
 function exportLogs() { downloadCSV('zpu-audit-logs.csv', [['User', 'Action', 'Affected record', 'Date and time'], ...db.logs.map(l => [l.user, l.action, l.record, new Date(l.ts).toLocaleString('en-PH')])]); }
  
 /* ---------- suppliers (brands), purchase orders, arrivals ---------- */
-const OPEN_PO = ['Ordered', 'In transit'];
-const poCls = { Ordered: 'Pending', 'In transit': 'Processing', Received: 'Completed', Cancelled: 'Cancelled' };
-const TERMS = ['Net 15', 'Net 30', 'Cash on delivery', '50% upfront'];
-const openPOs = () => db.pos.filter(o => OPEN_PO.includes(o.status));
+// Purchase order status is automatic: Ordered -> Out for delivery (when the arrival time is reached) -> Completed (when the stock is received).
+const poS = o => o.status === 'In transit' ? 'Out for delivery' : o.status === 'Received' ? 'Completed' : o.status; // older rows keep working
+const poOpen = o => ['Ordered', 'Out for delivery'].includes(poS(o));
+const poCls = { Ordered: 'Pending', 'Out for delivery': 'Out for delivery', Completed: 'Completed', Cancelled: 'Cancelled' };
+const TERMS = ['Net 13', 'Net 30', '50% upfront', 'Cash on delivery'];
+const SUP_LOCS = ['Bacolod City', 'Talisay City', 'Silay City'];
+const locOf = b => SUP_LOCS[[...b].reduce((s, c) => s + c.charCodeAt(0), 0) % SUP_LOCS.length];
+const poDmg = o => o.items.reduce((s, i) => s + (i.damaged || 0), 0);
+const poNote = o => { const d = poDmg(o), e = o.extra || {}; return d ? d + ' damaged · ' + (!e.retTs ? 'return pending' : !e.refundTs ? 'refund pending' : 'refund received') : ''; };
+const dayStr = ts => new Date(ts).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' });
+function payInfo(o) {
+  const t = (o.extra && o.extra.terms) || (db.sup[o.brand] || {}).terms || '', done = poS(o) === 'Completed', base = done ? o.receivedTs : o.eta, m = /^net\s*(\d+)/i.exec(t);
+  if (m) return `Pay ${peso(o.total)} within ${m[1]} days after delivery${base ? (done ? ', by ' : ', by about ') + dayStr(base + m[1] * DAY) : ''}`;
+  if (/50%/.test(t)) return `${peso(o.total / 2)} paid upfront when ordering, ${peso(o.total / 2)} on delivery`;
+  if (/cash/i.test(t)) return `Pay ${peso(o.total)} in cash on delivery`;
+  return 'Not set';
+}
+// Every supplier is in Bacolod, Talisay or Silay City, and the old "Net 15" term is now "Net 13".
+function ensureSupplierDefaults() {
+  if (!me || me.role !== 'admin' || !db.products.length) return;
+  let ch = false;
+  brandList().forEach(b => { const i = supInfo(b); if (!SUP_LOCS.includes(i.address)) { i.address = locOf(b); ch = true; } if (i.terms === 'Net 15') { i.terms = 'Net 13'; ch = true; } });
+  if (ch) save();
+}
+// The portal moves an order to "Out for delivery" by itself once its arrival time is reached.
+function autoAdvancePOs(quiet) {
+  if (!me || me.role !== 'admin') return;
+  const now = Date.now(); let n = 0;
+  db.pos.forEach(o => {
+    if (o.status === 'In transit') { o.status = 'Out for delivery'; n++; }
+    else if (o.status === 'Ordered' && o.eta && o.eta <= now) { o.status = 'Out for delivery'; n++; log('Purchase order out for delivery', 'PO-' + o.no + ' (automatic)'); }
+  });
+  if (n) { save(); if (!quiet && (ui.view === 'suppliers' || ui.view === 'dashboard') && $('#modal').hidden) render(); }
+}
+const openPOs = () => db.pos.filter(o => poOpen(o));
 const brandList = () => [...new Set(db.products.map(p => p.brand))].sort();
 const bj = b => `decodeURIComponent('${encodeURIComponent(b).replace(/'/g, '%27')}')`;
 const incoming = pid => openPOs().reduce((n, o) => n + o.items.filter(i => i.pid === pid).reduce((s, i) => s + i.q, 0), 0);
@@ -687,8 +719,8 @@ if (!db.infoSeeded && db.products.length) { brandList().forEach(b => { const i =
 const nset = x => x ? esc(x) : '<span class="muted">Not set</span>';
 const adminOnly = () => me.role === 'admin' || (toast('Only the admin can do this'), false);
 function brandStats(b) {
-  const ps = db.products.filter(p => p.brand === b), os = db.pos.filter(o => o.brand === b), rec = os.filter(o => o.status === 'Received' && o.receivedTs);
-  return { ps, need: ps.filter(p => stat(p) !== 'in'), out: ps.filter(p => stat(p) === 'out').length, low: ps.filter(p => stat(p) === 'low').length, open: os.filter(o => OPEN_PO.includes(o.status)), cats: [...new Set(ps.map(p => p.cat))], avg: rec.length ? rec.reduce((s, o) => s + (o.receivedTs - o.ts) / DAY, 0) / rec.length : 0 };
+  const ps = db.products.filter(p => p.brand === b), os = db.pos.filter(o => o.brand === b), rec = os.filter(o => poS(o) === 'Completed' && o.receivedTs);
+  return { ps, need: ps.filter(p => stat(p) !== 'in'), out: ps.filter(p => stat(p) === 'out').length, low: ps.filter(p => stat(p) === 'low').length, open: os.filter(o => poOpen(o)), cats: [...new Set(ps.map(p => p.cat))], avg: rec.length ? rec.reduce((s, o) => s + (o.receivedTs - o.ts) / DAY, 0) / rec.length : 0 };
 }
 const suggest = p => Math.max(0, Math.max(db.settings.threshold * 4, 10) - p.stock - incoming(p.id));
 const unitCost = p => Math.round(p.price * 0.7);
@@ -696,13 +728,14 @@ const supTabSet = t => { ui.supTab = t; ui.q = ''; ui.page = 0; render(); };
 const poSum = o => o.items.slice(0, 2).map(i => esc(i.name)).join(', ') + (o.items.length > 2 ? ` +${o.items.length - 2} more` : '');
 
 VIEWS.suppliers = function () {
+  ensureSupplierDefaults();
   const t = ui.supTab, q = ui.q.trim().toLowerCase(), tabs = [['brands', 'Supplier brands'], ['resupply', 'Needs resupply'], ['orders', 'Transactions'], ['arrivals', 'Arrivals']];
   const needBrands = brandList().map(b => [b, brandStats(b)]).filter(x => x[1].need.length);
   let body = '', act = '<button class="btn" onclick="newPO()">+ Request resupply</button>';
   if (t === 'brands') {
     const list = brandList().filter(b => !q || b.toLowerCase().includes(q) || supInfo(b).contact.toLowerCase().includes(q));
     body = `<div class="tools"><input class="grow" id="sq" type="text" placeholder="Search supplier brand or manager" value="${esc(ui.q)}" oninput="upd('q',this.value,'#sq')"><span class="muted">${list.length} brands</span></div>
-    <table class="tbl"><tr><th>Brand</th><th>Brand manager</th><th>Lead time</th><th>Products</th><th>Resupply</th><th>On order</th></tr>${pageOf(list).map(b => { const s = brandStats(b), i = supInfo(b); return `<tr class="click" onclick="brandDetail(${bj(b)})"><td><div class="pr"><span class="th" style="background:#e6f6f8;color:#0899b0">${esc(b.slice(0, 3))}</span><div><b>${esc(b)}</b><small>${s.cats.length} categor${s.cats.length === 1 ? 'y' : 'ies'}</small></div></div></td><td>${i.contact ? esc(i.contact) : '<span class="muted">No manager set</span>'}<small>${esc(i.phone || i.email || '')}</small></td><td>${i.leadDays ? i.leadDays + ' days' : '<span class="muted">Not set</span>'}<small>${esc(i.terms)}</small></td><td>${s.ps.length}</td><td>${s.need.length ? pill(s.out ? 'out' : 'low', s.need.length + (s.need.length === 1 ? ' item' : ' items')) : pill('in', 'Stocked')}</td><td>${s.open.length ? `${s.open.length} order${s.open.length > 1 ? 's' : ''}<small>${etaText(Math.min(...s.open.map(o => o.eta))).t}</small>` : '<span class="muted">None</span>'}</td></tr>`; }).join('') || '<tr><td colspan="6"><div class="empty"><b>No brands found</b>Try a different search.</div></td></tr>'}</table>${pager(list.length)}`;
+    <table class="tbl"><tr><th>Brand</th><th>Brand manager</th><th>Lead time</th><th>Products</th><th>Resupply</th><th>On order</th></tr>${pageOf(list).map(b => { const s = brandStats(b), i = supInfo(b); return `<tr class="click" onclick="brandDetail(${bj(b)})"><td><div class="pr"><span class="th" style="background:#e6f6f8;color:#0899b0">${esc(b.slice(0, 3))}</span><div><b>${esc(b)}</b><small>${s.cats.length} categor${s.cats.length === 1 ? 'y' : 'ies'} · ${esc(i.address)}</small></div></div></td><td>${i.contact ? esc(i.contact) : '<span class="muted">No manager set</span>'}<small>${esc(i.phone || i.email || '')}</small></td><td>${i.leadDays ? i.leadDays + ' days' : '<span class="muted">Not set</span>'}<small>${esc(i.terms)}</small></td><td>${s.ps.length}</td><td>${s.need.length ? pill(s.out ? 'out' : 'low', s.need.length + (s.need.length === 1 ? ' item' : ' items')) : pill('in', 'Stocked')}</td><td>${s.open.length ? `${s.open.length} order${s.open.length > 1 ? 's' : ''}<small>${etaText(Math.min(...s.open.map(o => o.eta))).t}</small>` : '<span class="muted">None</span>'}</td></tr>`; }).join('') || '<tr><td colspan="6"><div class="empty"><b>No brands found</b>Try a different search.</div></td></tr>'}</table>${pager(list.length)}`;
   } else if (t === 'resupply') {
     const list = db.products.filter(p => (ui.supStat === 'all' || (ui.supStat === 'out' ? stat(p) === 'out' : stat(p) !== 'in')) && (!ui.supBrand || p.brand === ui.supBrand) && (!q || pmatch(p, q))).sort((a, b) => a.stock - b.stock);
     body = `<div class="ch"><div><h3>Brands that need resupply</h3><small>Select a brand to see only its products</small></div></div>
@@ -711,17 +744,17 @@ VIEWS.suppliers = function () {
       <select onchange="upd('supStat',this.value)">${[['need', 'Low and out of stock'], ['out', 'Out of stock only'], ['all', 'All products']].map(a => `<option value="${a[0]}" ${ui.supStat === a[0] ? 'selected' : ''}>${a[1]}</option>`).join('')}</select></div>
     <table class="tbl"><tr><th>Product</th><th>Brand</th><th>Stock</th><th>Status</th><th>On order / arrival</th><th></th></tr>${pageOf(list).map(p => { const inc = incoming(p.id); return `<tr class="click" onclick="newPO(null,${p.id})"><td><div class="pr">${thumb(p)}<div><b>${esc(p.name)}</b><small>${p.sku}</small></div></div></td><td>${esc(p.brand)}<small>${esc(p.cat)}</small></td><td>${p.stock} units</td><td>${pill(stat(p), statLabel[stat(p)])}</td><td>${inc ? `<b>${inc} units</b><small>${dt(incomingEta(p.id))}</small>` : '<span class="muted">Nothing ordered</span>'}</td><td><button class="btn ghost" style="height:34px;padding:0 14px" onclick="event.stopPropagation();newPO(null,${p.id})">Order</button></td></tr>`; }).join('') || '<tr><td colspan="6"><div class="empty"><b>No products found</b>Nothing matches this search or filter.</div></td></tr>'}</table>${pager(list.length)}`;
   } else if (t === 'orders') {
-    const list = [...db.pos].sort((a, b) => b.ts - a.ts).filter(o => o.status !== 'Received' && (!ui.poStat || o.status === ui.poStat) && (!q || ('po-' + o.no).includes(q) || o.brand.toLowerCase().includes(q) || o.items.some(i => i.name.toLowerCase().includes(q))));
+    const list = [...db.pos].sort((a, b) => b.ts - a.ts).filter(o => poS(o) !== 'Completed' && (!ui.poStat || poS(o) === ui.poStat) && (!q || ('po-' + o.no).includes(q) || o.brand.toLowerCase().includes(q) || o.items.some(i => i.name.toLowerCase().includes(q))));
     act = '<button class="btn ghost" onclick="exportPOs()">Export CSV</button>' + act;
     body = `<div class="tools"><input class="grow" id="oq" type="text" placeholder="Search PO number, brand, or product" value="${esc(ui.q)}" oninput="upd('q',this.value,'#oq')">
-      <select onchange="upd('poStat',this.value)"><option value="">All statuses</option>${['Ordered', 'In transit', 'Cancelled'].map(s => `<option ${ui.poStat === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
-    <table class="tbl"><tr><th>Purchase order</th><th>Brand</th><th>Items</th><th>Total</th><th>Status</th><th>Arrival</th></tr>${pageOf(list).map(o => `<tr class="click" onclick="poDetail(${o.no})"><td><b>PO-${o.no}</b><small>${when(o.ts)}</small></td><td>${esc(o.brand)}</td><td>${o.items.reduce((s, i) => s + i.q, 0)} units<small>${poSum(o)}</small></td><td><b>${peso(o.total)}</b></td><td>${pill(poCls[o.status], o.status)}</td><td>${OPEN_PO.includes(o.status) ? `${dt(o.eta)}<small>${etaText(o.eta).t}</small>` : o.status === 'Received' ? `Received<small>${when(o.receivedTs)}</small>` : '<span class="muted">—</span>'}</td></tr>`).join('') || '<tr><td colspan="6"><div class="empty"><b>No transactions found</b>Create a purchase order to resupply a brand.</div></td></tr>'}</table>${pager(list.length)}`;
+      <select onchange="upd('poStat',this.value)"><option value="">All statuses</option>${['Ordered', 'Out for delivery', 'Cancelled'].map(s => `<option ${ui.poStat === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
+    <table class="tbl"><tr><th>Purchase order</th><th>Brand</th><th>Items</th><th>Total</th><th>Status</th><th>Arrival</th></tr>${pageOf(list).map(o => `<tr class="click" onclick="poDetail(${o.no})"><td><b>PO-${o.no}</b><small>${when(o.ts)}</small></td><td>${esc(o.brand)}</td><td>${o.items.reduce((s, i) => s + i.q, 0)} units<small>${poSum(o)}</small></td><td><b>${peso(o.total)}</b></td><td>${pill(poCls[poS(o)], poS(o))}</td><td>${poOpen(o) ? `${dt(o.eta)}<small>${etaText(o.eta).t}</small>` : poS(o) === 'Completed' ? `Completed<small>${when(o.receivedTs)}</small>` : '<span class="muted">—</span>'}</td></tr>`).join('') || '<tr><td colspan="6"><div class="empty"><b>No transactions found</b>Create a purchase order to resupply a brand.</div></td></tr>'}</table>${pager(list.length)}`;
   } else {
     const list = openPOs().sort((a, b) => a.eta - b.eta).filter(o => !q || o.brand.toLowerCase().includes(q) || ('po-' + o.no).includes(q) || o.items.some(i => i.name.toLowerCase().includes(q)));
-    const done = db.pos.filter(o => o.status === 'Received').sort((a, b) => b.receivedTs - a.receivedTs);
+    const done = db.pos.filter(o => poS(o) === 'Completed').sort((a, b) => b.receivedTs - a.receivedTs);
     body = `<div class="tools"><input class="grow" id="aq" type="text" placeholder="Search incoming brand, PO, or product" value="${esc(ui.q)}" oninput="upd('q',this.value,'#aq')"><span class="muted">${list.length} incoming</span></div>
     ${list.map(o => { const e = etaText(o.eta); return `<div class="row click" onclick="poDetail(${o.no})"><div><b>PO-${o.no} · ${esc(o.brand)}</b><small>${poSum(o)} · ${o.items.reduce((s, i) => s + i.q, 0)} units</small></div><div style="text-align:right">${pill(e.c, e.t)}<small style="margin-top:4px">${dt(o.eta)}</small></div></div>`; }).join('') || '<div class="empty"><b>No incoming orders</b>Orders you place will show their arrival time here.</div>'}
-    ${done.length ? `<div class="ch" style="border-top:1px solid var(--line)"><div><h3>Received</h3><small>Delivered orders that were added to stock</small></div></div>${done.map(o => `<div class="row click" onclick="poDetail(${o.no})"><div><b>PO-${o.no} · ${esc(o.brand)}</b><small>${poSum(o)}</small></div><div style="text-align:right">${pill('Completed', 'Received')}<small style="margin-top:4px">${when(o.receivedTs)}</small></div></div>`).join('')}` : ''}`;
+    ${done.length ? `<div class="ch" style="border-top:1px solid var(--line)"><div><h3>Completed</h3><small>Delivered orders that were added to stock</small></div></div>${done.map(o => `<div class="row click" onclick="poDetail(${o.no})"><div><b>PO-${o.no} · ${esc(o.brand)}</b><small>${poSum(o)}${poNote(o) ? ' · ' + esc(poNote(o)) : ''}</small></div><div style="text-align:right">${pill('Completed', 'Completed')}<small style="margin-top:4px">${when(o.receivedTs)}</small></div></div>`).join('')}` : ''}`;
   }
   return head('Suppliers', 'Manage supplier brands, resupply low stock, and track when orders arrive.', act) +
     `<div class="tabs">${tabs.map(a => `<button class="${t === a[0] ? 'on' : ''}" onclick="supTabSet('${a[0]}')">${a[1]}</button>`).join('')}</div><div class="card">${body}</div>`;
@@ -731,18 +764,18 @@ function brandDetail(b) {
   const i = supInfo(b), s = brandStats(b), kv = (k, v) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`;
   const pos = db.pos.filter(o => o.brand === b).sort((x, y) => y.ts - x.ts).slice(0, 4);
   panel(esc(b), `<p class="muted">Supplier brand · ${s.ps.length} products in ${s.cats.length} categor${s.cats.length === 1 ? 'y' : 'ies'}</p>
-    ${kv('Brand manager', nset(i.contact))}${kv('Phone', nset(i.phone))}${kv('Email', nset(i.email))}${kv('Address', nset(i.address))}${kv('Payment terms', nset(i.terms))}${kv('Standard lead time', i.leadDays ? i.leadDays + ' days' : nset(''))}${kv('Average actual delivery', s.avg ? s.avg.toFixed(1) + ' days' : 'No deliveries yet')}${i.notes ? kv('Notes', esc(i.notes)) : ''}
+    ${kv('Brand manager', nset(i.contact))}${kv('Phone', nset(i.phone))}${kv('Email', nset(i.email))}${kv('Location', nset(i.address))}${kv('Payment terms', nset(i.terms))}${kv('Standard lead time', i.leadDays ? i.leadDays + ' days' : nset(''))}${kv('Average actual delivery', s.avg ? s.avg.toFixed(1) + ' days' : 'No deliveries yet')}${i.notes ? kv('Notes', esc(i.notes)) : ''}
     <p class="sec">Stock health</p>${kv('Out of stock', s.out + ' products')}${kv('Low stock', s.low + ' products')}
     <p class="sec">Categories</p><p class="muted">${s.cats.map(esc).join(' · ')}</p>
-    <p class="sec">Recent transactions</p>${pos.map(o => `<div class="kv"><span>PO-${o.no} · ${when(o.ts)}</span>${pill(poCls[o.status], o.status)}</div>`).join('') || '<p class="muted">No transactions yet.</p>'}`,
+    <p class="sec">Recent transactions</p>${pos.map(o => `<div class="kv"><span>PO-${o.no} · ${when(o.ts)}</span>${pill(poCls[poS(o)], poS(o))}</div>`).join('') || '<p class="muted">No transactions yet.</p>'}`,
     [{ l: 'Close' }, { l: 'Edit info', fn: () => editBrand(b) }, { l: 'Request resupply', c: '', fn: () => newPO(b) }], 'wide');
 }
 function editBrand(b) {
   if (!adminOnly()) return;
   const i = supInfo(b);
-  modal(`${esc(b)} manager & info`, [{ n: 'contact', l: 'Brand manager (full name)', v: i.contact }, { n: 'phone', l: 'Phone', v: i.phone }, { n: 'email', l: 'Email', t: 'email', v: i.email }, { n: 'address', l: 'Address', v: i.address }, { n: 'leadDays', l: 'Standard lead time (days)', t: 'number', min: 1, v: i.leadDays }, { n: 'terms', l: 'Payment terms', opts: [['', 'Not set'], ...TERMS.map(x => [x, x])], v: i.terms }, { n: 'notes', l: 'Notes', v: i.notes }], 'Save', d => {
+  modal(`${esc(b)} manager & info`, [{ n: 'contact', l: 'Brand manager (full name)', v: i.contact }, { n: 'phone', l: 'Phone', v: i.phone }, { n: 'email', l: 'Email', t: 'email', v: i.email }, { n: 'address', l: 'Location', opts: SUP_LOCS.map(x => [x, x]), v: i.address }, { n: 'leadDays', l: 'Standard lead time (days)', t: 'number', min: 1, v: i.leadDays }, { n: 'terms', l: 'Payment terms', opts: [['', 'Not set'], ...TERMS.map(x => [x, x])], v: i.terms }, { n: 'notes', l: 'Notes', v: i.notes }], 'Save', d => {
     if (d.leadDays !== '' && !(+d.leadDays >= 1)) return 'Lead time must be at least 1 day.';
-    Object.assign(i, { contact: d.contact.trim(), phone: d.phone.trim(), email: d.email.trim(), address: d.address.trim(), leadDays: d.leadDays === '' ? '' : Math.floor(+d.leadDays), terms: d.terms, notes: d.notes.trim() });
+    Object.assign(i, { contact: d.contact.trim(), phone: d.phone.trim(), email: d.email.trim(), address: d.address, leadDays: d.leadDays === '' ? '' : Math.floor(+d.leadDays), terms: d.terms, notes: d.notes.trim() });
     log('Supplier updated', b); toast('Brand info saved');
   });
 }
@@ -758,6 +791,7 @@ function newPO(brand, pid) {
       <div><label>Supplier brand</label><select id="po_b">${brands.map(b => `<option value="${esc(b)}" ${b === brand ? 'selected' : ''}>${esc(b)}</option>`).join('')}</select></div>
       <div><label>Expected arrival (date and time)</label><input id="po_eta" type="datetime-local"></div>
       <div><label>Brand manager</label><input id="po_mgr" type="text" placeholder="Full name" value="${esc(i.contact)}"></div>
+      <div><label>Payment terms</label><select id="po_terms">${TERMS.map(x => `<option ${x === (TERMS.includes(i.terms) ? i.terms : TERMS[0]) ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
       <div><label>Manager phone or email</label><input id="po_ct" type="text" placeholder="Phone or email" value="${esc(i.phone || i.email || '')}"></div>
     </div>
     <div class="po-bar"><input id="po_q" type="text" placeholder="Search this brand's products"><label class="chk"><input type="checkbox" id="po_need"> Low / out of stock only (${need})</label>
@@ -796,37 +830,62 @@ function newPO(brand, pid) {
     const items = ls.map(l => { const p = db.products.find(x => x.id === l.pid); return { pid: p.id, name: p.name, q: l.q, cost: l.cost }; });
     const mg = $('#po_mgr').value.trim(), ct = $('#po_ct').value.trim(), si = supInfo(b);
     if (mg) si.contact = mg; if (ct) { if (ct.includes('@')) si.email = ct; else si.phone = ct; } // keep the brand's manager details up to date
-    db.pos.unshift({ no, brand: b, items, total: items.reduce((s, x) => s + x.q * x.cost, 0), status: 'Ordered', ts: Date.now(), eta: etaTs, note: $('#po_n').value.trim() });
+    db.pos.unshift({ no, brand: b, items, total: items.reduce((s, x) => s + x.q * x.cost, 0), status: 'Ordered', ts: Date.now(), eta: etaTs, note: $('#po_n').value.trim(), extra: { terms: $('#po_terms').value } });
     log('Resupply requested', `PO-${no} · ${b}`); toast(`Resupply request PO-${no} sent`); closeModal(); ui.supTab = 'orders'; ui.q = ''; ui.page = 0; if (ui.view !== 'suppliers') go('suppliers'); else render();
   };
   tot(); (pid ? f.querySelector(`input[data-pid="${pid}"][data-k="q"]`) : $('#po_mgr')).focus();
 }
 function poDetail(no) {
   const o = db.pos.find(x => x.no === no); if (!o) return;
-  const open = OPEN_PO.includes(o.status), e = etaText(o.eta), units = o.items.reduce((s, i) => s + i.q, 0), kv = (k, v) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`;
+  const open = poOpen(o), st = poS(o), ex = o.extra || {}, dmg = poDmg(o), e = etaText(o.eta), kv = (k, v) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`;
   const btns = [{ l: 'Close' }];
-  if (open) btns.push({ l: 'Change arrival', fn: () => changeEta(no) });
-  if (o.status === 'Ordered') btns.push({ l: 'Mark in transit', fn: () => setPO(no, 'In transit') });
-  if (open) btns.push({ l: 'Cancel order', c: 'danger', fn: () => confirmBox(`Cancel PO-${no} for ${esc(o.brand)}?`, 'Cancel order', () => setPO(no, 'Cancelled')) },
-    { l: 'Receive stock', c: '', fn: () => panel('Receive stock', `<p class="muted">Mark PO-${no} as received? ${units} units are added to your stock.</p>`, [{ l: 'Back' }, { l: 'Receive stock', c: '', fn: () => setPO(no, 'Received') }]) });
-  panel(`Purchase order PO-${o.no}`, `<p class="muted">Placed ${when(o.ts)}</p>${kv('Supplier brand', esc(o.brand))}<div class="kv"><span>Status</span>${pill(poCls[o.status], o.status)}</div>
-    ${open ? `<div class="kv"><span>Expected arrival</span><div style="text-align:right"><b>${dt(o.eta)}</b>${pill(e.c, e.t)}</div></div>` : o.status === 'Received' ? kv('Received', dt(o.receivedTs)) : ''}${o.note ? kv('Note', esc(o.note)) : ''}
-    <p class="sec">Items</p>${o.items.map(i => `<div class="kv"><span>${esc(i.name)} × ${i.q}<small>${peso(i.cost)} each</small></span><b>${peso(i.q * i.cost)}</b></div>`).join('')}${kv('Total', peso(o.total))}`, btns, 'wide');
+  // No cancel / mark in transit / change arrival: the status follows the schedule by itself.
+  if (open) btns.push({ l: 'Receive stock', c: '', fn: () => receivePO(no) });
+  if (st === 'Completed' && dmg && !ex.retTs) btns.push({ l: 'Return damaged items', c: '', fn: () => returnDamaged(no) });
+  if (st === 'Completed' && dmg && ex.retTs && !ex.refundTs) btns.push({ l: 'Receive refund', c: '', fn: () => receiveRefund(no) });
+  panel(`Purchase order PO-${o.no}`, `<p class="muted">Placed ${when(o.ts)}</p>${kv('Supplier brand', esc(o.brand))}<div class="kv"><span>Status</span>${pill(poCls[st], st)}</div>
+    ${open ? `<div class="kv"><span>Expected arrival</span><div style="text-align:right"><b>${dt(o.eta)}</b>${pill(e.c, e.t)}</div></div>` : st === 'Completed' ? kv('Received', dt(o.receivedTs)) : ''}${o.note ? kv('Note', esc(o.note)) : ''}
+    ${kv('Payment terms', esc(ex.terms || (db.sup[o.brand] || {}).terms || 'Not set'))}<p class="muted" style="margin:-4px 0 8px">${esc(payInfo(o))}</p>
+    <p class="sec">Items</p>${o.items.map(i => `<div class="kv"><span>${esc(i.name)} × ${i.q}<small>${peso(i.cost)} each${i.damaged ? ' · ' + i.damaged + ' damaged' : ''}</small></span><b>${peso(i.q * i.cost)}</b></div>`).join('')}${kv('Total', peso(o.total))}
+    ${dmg ? `<p class="sec">Damaged items</p>${kv('Damaged units', dmg)}${kv('Money to receive from supplier', peso(ex.refund || 0))}${kv('Returned to supplier', ex.retTs ? dt(ex.retTs) : 'Not yet')}${kv('Refund received', ex.refundTs ? dt(ex.refundTs) : 'Not yet')}` : ''}`, btns, 'wide');
 }
-function changeEta(no) {
-  const o = db.pos.find(x => x.no === no);
-  modal('Change arrival time', [{ n: 'eta', l: 'Expected arrival', t: 'datetime-local', v: toLocalInput(o.eta) }], 'Save', d => {
-    const ts = new Date(d.eta).getTime(); if (!ts) return 'Choose a date and time.';
-    o.eta = ts; log('Arrival time changed', 'PO-' + no); toast('Arrival time updated');
-  });
+function receivePO(no) {
+  const o = db.pos.find(x => x.no === no); if (!o) return;
+  modal(`Receive PO-${no}`, o.items.map((it, i) => ({ n: 'd' + i, l: `${esc(it.name)}: ${it.q} ordered. How many arrived damaged?`, t: 'number', min: 0, v: 0 })), 'Receive stock', d => {
+    const dm = o.items.map((it, i) => Math.floor(+d['d' + i]) || 0);
+    if (dm.some((x, i) => x < 0 || x > o.items[i].q)) return 'Damaged units cannot be more than the units ordered.';
+    setPO(no, 'Completed', dm);
+  }, 'Good units are added to your stock. Damaged units are not added to stock; you can return them to the supplier and receive money back for them.');
 }
-function setPO(no, s) {
+function setPO(no, s, dm) {
   const o = db.pos.find(x => x.no === no); if (!o) return;
   o.status = s;
-  if (s === 'Received') { o.receivedTs = Date.now(); o.items.forEach(it => { const p = db.products.find(x => x.id === it.pid); if (!p) return; p.stock += it.q; p.upd = Date.now(); db.adj.unshift({ name: p.name, delta: it.q, reason: 'Supplier delivery PO-' + no, by: me.name, ts: Date.now() }); }); }
-  log('Purchase order ' + s.toLowerCase(), 'PO-' + no); toast(`PO-${no} ${s.toLowerCase()}`); if (s === 'Received') { ui.supTab = 'arrivals'; ui.q = ''; ui.page = 0; closeModal(); if (ui.view !== 'suppliers') return go('suppliers'); } render();
+  if (s === 'Completed') {
+    o.receivedTs = Date.now(); let refund = 0;
+    o.items.forEach((it, i) => {
+      const bad = (dm && dm[i]) || 0, ok = it.q - bad; it.damaged = bad; refund += bad * (it.cost || 0);
+      const p = db.products.find(x => x.id === it.pid); if (!p || ok <= 0) return;
+      p.stock += ok; p.upd = Date.now(); db.adj.unshift({ name: p.name, delta: ok, reason: 'Supplier delivery PO-' + no, by: me.name, ts: Date.now() });
+    });
+    o.extra = { ...(o.extra || {}), refund };
+    log('Purchase order completed', 'PO-' + no + (poDmg(o) ? ' · ' + poDmg(o) + ' damaged' : ''));
+    toast(`PO-${no} completed` + (poDmg(o) ? `. ${poDmg(o)} damaged: return them to the supplier` : ''));
+    ui.supTab = 'arrivals'; ui.q = ''; ui.page = 0; closeModal(); if (ui.view !== 'suppliers') return go('suppliers'); render(); return;
+  }
+  log('Purchase order ' + s.toLowerCase(), 'PO-' + no); toast(`PO-${no} ${s.toLowerCase()}`); render();
 }
-function exportPOs() { downloadCSV('zpu-purchase-orders.csv', [['PO', 'Brand', 'Units', 'Total', 'Status', 'Ordered', 'Expected arrival', 'Received'], ...db.pos.map(o => ['PO-' + o.no, o.brand, o.items.reduce((s, i) => s + i.q, 0), o.total, o.status, dt(o.ts), dt(o.eta), o.receivedTs ? dt(o.receivedTs) : ''])]); }
+function returnDamaged(no) {
+  const o = db.pos.find(x => x.no === no); if (!o) return;
+  panel('Return damaged items', `<p class="muted">Return <b>${poDmg(o)}</b> damaged unit${poDmg(o) > 1 ? 's' : ''} from PO-${no} to ${esc(o.brand)}? The supplier then owes you <b>${peso((o.extra || {}).refund || 0)}</b>.</p>`,
+    [{ l: 'Back' }, { l: 'Return to supplier', c: '', fn: () => { o.extra = { ...(o.extra || {}), retTs: Date.now() }; log('Damaged items returned to supplier', 'PO-' + no); toast('Damaged items marked as returned'); render(); } }]);
+}
+function receiveRefund(no) {
+  const o = db.pos.find(x => x.no === no); if (!o) return;
+  const amt = (o.extra || {}).refund || 0;
+  panel('Receive refund', `<p class="muted">${poDmg(o)} damaged unit${poDmg(o) > 1 ? 's' : ''} were returned to ${esc(o.brand)}. Record the <b>${peso(amt)}</b> you received back from the supplier?</p>`,
+    [{ l: 'Back' }, { l: 'Record refund', c: '', fn: () => { o.extra = { ...(o.extra || {}), refundTs: Date.now() }; log('Supplier refund received', 'PO-' + no + ' · ' + peso(amt)); toast(peso(amt) + ' refund recorded'); render(); } }]);
+}
+function exportPOs() { downloadCSV('zpu-purchase-orders.csv', [['PO', 'Brand', 'Units', 'Total', 'Status', 'Payment terms', 'Ordered', 'Expected arrival', 'Received', 'Damaged units', 'Refund due', 'Returned to supplier', 'Refund received'], ...db.pos.map(o => { const x = o.extra || {}; return ['PO-' + o.no, o.brand, o.items.reduce((s, i) => s + i.q, 0), o.total, poS(o), x.terms || '', dt(o.ts), dt(o.eta), o.receivedTs ? dt(o.receivedTs) : '', poDmg(o), x.refund || 0, x.retTs ? dt(x.retTs) : '', x.refundTs ? dt(x.refundTs) : '']; })]); }
 
 /* ---------- restore session ---------- */
 const tok = SBON ? null : sessionStorage.getItem('zpu_token');
@@ -855,6 +914,7 @@ function autoAdvanceLocal() {
 }
 async function autoAdvanceOrders() {
   if (!me) return;
+  autoAdvancePOs();
   if (SBON) {   // the database does the work; this portal then emails the customers whose orders just went out for delivery
     try {
       const { data, error } = await ZSB.client.rpc('auto_advance_orders');
