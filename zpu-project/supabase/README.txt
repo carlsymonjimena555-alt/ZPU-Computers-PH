@@ -5,6 +5,12 @@ Files:
 - seed.sql: optional minimal development supplier seed; does not create fake users or payments.
 - migration.sql: idempotent structural migration for normalized order/purchase/inventory tables.
 - queries.sql: read-only checks and reporting queries.
+- migrations/: dated changes already applied to the live project (2026-12-13):
+    20261213_change_tracking_and_deletion_log.sql  (updated_at + deleted_records)
+    20261213_reporting_config.sql                   (reporting decisions table)
+    20261213_harden_function_access.sql             (signed-out access removed, payment_pins rule)
+  These are records of what the live database already has. Do not rerun them blindly.
+- ../docs/source-inspection/zpu.md: what the source inspection found and what was decided.
 
 IMPORTANT:
 1. These files are based on the live schema information inspected for this project.
