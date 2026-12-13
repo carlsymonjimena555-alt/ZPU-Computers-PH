@@ -365,13 +365,13 @@ const VIEWS = {
     const list = sorter('orders', [...db.orders].sort((a, b) => b.ts - a.ts).filter(o =>
       (!q || ('#zpu-' + o.no).includes(q) || o.customer.toLowerCase().includes(q) || orderProductText(o).toLowerCase().includes(q)) &&
       (!ui.ordStatus || o.status === ui.ordStatus) && (!ui.ordDate || sameDay(o.ts, ui.ordDate + 'T00:00:00'))));
-    return head('Sales & orders', 'Review transactions and process authorized order actions. Select an order for details.', '<button class="btn ghost" onclick="exportOrders()">Export CSV</button><button class="btn" onclick="newOrder()">+ New order</button>') + `
+    return head('Sales & orders', 'Review transactions and process authorized order actions. Select an order for details.', '<button class="btn ghost" onclick="exportOrders()">Export CSV</button>') + `
     <div class="card"><div class="tools"><input class="grow" id="oq" type="text" placeholder="Search order number, customer or product" value="${esc(ui.q)}" oninput="upd('q',this.value,'#oq')">
       <select onchange="upd('ordStatus',this.value)"><option value="">All statuses</option>${ORDER_STATUSES.map(s => `<option ${ui.ordStatus === s ? 'selected' : ''}>${s}</option>`).join('')}</select>
       <input type="date" value="${ui.ordDate}" onchange="upd('ordDate',this.value)"></div>
     <table class="tbl"><tr>${sth('orders', 'no', 'Order')}${sth('orders', 'customer', 'Customer')}<th>Products</th>${sth('orders', 'pay', 'Payment method')}${sth('orders', 'total', 'Price')}${sth('orders', 'status', 'Status')}</tr>
     ${list.map(o => `<tr class="click" onclick="orderDetail(${o.no})"><td><b>#ZPU-${o.no}</b><small>${when(o.ts)}</small></td><td><b>${esc(o.customer)}</b><small>Customer</small></td><td>${orderLines(o).map(l => `<div>${esc(l)}</div>`).join('') || '<small>Not itemized</small>'}</td><td>${esc(o.pay)}</td><td><b>${peso(o.total)}</b></td>
-      <td>${pill(o.status, o.status)}<small>Automatic</small></td></tr>`).join('') || '<tr><td colspan="6"><div class="empty"><b>No orders found</b>Create a new order or adjust the filters.</div></td></tr>'}</table></div>`;
+      <td>${pill(o.status, o.status)}<small>Automatic</small></td></tr>`).join('') || '<tr><td colspan="6"><div class="empty"><b>No orders found</b>Adjust the filters or check back when customers place orders.</div></td></tr>'}</table></div>`;
   },
  
   reports() {
@@ -556,19 +556,6 @@ function printReceipt(no) {
   const o = db.orders.find(x => x.no === no), w = window.open('', '_blank', 'width=420,height=700'); if (!w) return toast('Allow pop-ups to print the receipt');
   w.document.write(`<title>Receipt #ZPU-${o.no}</title><style>body{margin:0;padding:24px;max-width:380px;margin:auto;background:#fff}${RCPT_CSS}</style>${receiptHTML(o, true)}`);
   w.document.close(); w.print();
-}
-function newOrder() {
-  if (!prodOpts(true).length) return toast('Set a price and add stock to a product first');
-  modal('New order', [{ n: 'customer', l: 'Customer name' }, { n: 'pid', l: 'Product (priced and in stock)', opts: prodOpts(true) }, { n: 'q', l: 'Quantity', t: 'number', min: 1 }, { n: 'pay', l: 'Payment method', opts: PAYMENTS.map(x => [x, x]) }], 'Create order', d => {
-    const p = db.products.find(x => x.id == d.pid), q = parseInt(d.q, 10);
-    if (!d.customer.trim()) return 'Enter the customer name.';
-    if (!(q > 0)) return 'Enter a quantity of 1 or more.';
-    if (q > p.stock) return `Only ${p.stock} units of ${p.name} available.`;
-    p.stock -= q; p.upd = Date.now();
-    const no = Math.max(1000, ...db.orders.map(o => o.no)) + 1;
-    db.orders.push({ no, customer: d.customer.trim(), pay: d.pay, total: p.price * q, status: 'Pending', ts: Date.now(), items: [{ pid: p.id, q, price: p.price, name: p.name }] });
-    log('Order created', '#ZPU-' + no); toast('Order #ZPU-' + no + ' created');
-  });
 }
 function setStatus(no, s) {
   const o = db.orders.find(x => x.no === no);
