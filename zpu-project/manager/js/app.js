@@ -631,7 +631,7 @@ function importCSV(input) {
       const p = db.products.find(x => x.sku.toLowerCase() === (r[iS] || '').trim().toLowerCase()), price = cell(r, iP), stock = cell(r, iK);
       if (!p || (price !== null && !(price >= 0)) || (stock !== null && !(Number.isInteger(stock) && stock >= 0))) { bad++; return; }
       if (price !== null) p.price = price;
-      if (stock !== null) p.stock = stock;
+      if (stock !== null && stock !== p.stock) { db.adj.unshift({ name: p.name, delta: stock - p.stock, reason: 'Count correction (import)', by: me.name, ts: Date.now() }); p.stock = stock; }
       p.upd = Date.now(); ok++;
     });
     log('Products imported', ok + ' products updated'); render();

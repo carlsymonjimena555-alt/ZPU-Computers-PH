@@ -182,7 +182,8 @@
       const prev = old.get(k);
       if (!prev) { ins.push([k, row]); return; }
       const patch = {}; let any = false;
-      Object.keys(row).forEach(f => { if (f !== c.key && stable(row[f]) !== stable(prev[f])) { patch[f] = row[f]; any = true; } });
+      // product stock is changed only by the database (from stock_adjustments), so it is never sent on update
+      Object.keys(row).forEach(f => { if (f !== c.key && !(name === 'products' && f === 'stock') && stable(row[f]) !== stable(prev[f])) { patch[f] = row[f]; any = true; } });
       if (any) upd.push([k, patch, row]);
     });
     old.forEach((_, k) => { if (!cur.has(k)) del.push(k); });
