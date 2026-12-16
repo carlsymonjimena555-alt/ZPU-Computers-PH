@@ -225,6 +225,11 @@
             <label>Mobile number</label>
             <input name="mobile" type="tel" inputmode="numeric" placeholder="09XXXXXXXXX">
           </div>
+          <div class="form-field" id="address-field" hidden>
+            <label>Location (delivery address)</label>
+            <textarea name="address" rows="3" placeholder="House number, street, barangay, city"></textarea>
+            <small style="color:var(--muted)">🔒 Your orders are delivered here. It is locked at checkout.</small>
+          </div>
           <div class="form-field">
             <label>Email address</label>
             <input name="email" type="email" placeholder="Enter your email" required>

@@ -624,6 +624,7 @@ function renderAccount() {
   $("#signout-button").hidden = !user;
   $("#name-field").hidden = !reg || !!user;
   const mf = $("#mobile-field"); if (mf) mf.hidden = !SB || !reg || !!user;
+  const af = $("#address-field"); if (af) af.hidden = !SB || !reg || !!user;
 
   const wrap = $(".account-wrap"); if (wrap) wrap.classList.toggle("wide", !!(SB && user));
   let oh = $("#order-history");
@@ -986,11 +987,13 @@ async function sbAccountSubmit(form) {
     if (!name) return showToast("Please enter your full name.");
     const mobile = String(f.get("mobile") || "").replace(/[\s-]/g, "");
     if (!/^09\d{9}$/.test(mobile)) return showToast("Enter your 11-digit mobile number that starts with 09.");
+    const address = String(f.get("address") || "").replace(/\s+/g, " ").trim();
+    if (address.length < 10) return showToast("Enter your complete location: house number, street, barangay and city.");
     if (password.length < 6) return showToast("Password must be at least 6 characters.");
     const free = await SB.rpc("mobile_available", { p_mobile: mobile });      // one mobile number per account
     if (free.error) return showToast(free.error.message);
     if (free.data === false) return showToast("That mobile number is already used by another account.");
-    const { data, error } = await SB.auth.signUp({ email, password, options: { data: { full_name: name, mobile } } });
+    const { data, error } = await SB.auth.signUp({ email, password, options: { data: { full_name: name, mobile, address } } });
     if (error) return showToast(error.message);
     if (data.user && data.user.identities && !data.user.identities.length) return showToast("That email already has an account.");
     if (!data.session) { showToast("Check your email to confirm your account, then sign in."); acctMode = "login"; renderAccount(); return; }
@@ -1067,14 +1070,35 @@ function sbShowBalances() { /* balances and account numbers are never shown to c
 function walletHTML() { return ""; }
 async function sbLoadProfile() {
   if (!sbUser) { sbProfile = null; return; }
-  const { data } = await SB.from("payment_accounts").select("mobile,bank_name,bank_account").eq("user_id", sbUser.id).maybeSingle();
-  sbProfile = data ? { mobile: data.mobile || "", bankName: data.bank_name || "", bankAccount: data.bank_account || "" } : null;
+  const { data } = await SB.from("payment_accounts").select("mobile,bank_name,bank_account,address").eq("user_id", sbUser.id).maybeSingle();
+  sbProfile = data ? { mobile: data.mobile || "", bankName: data.bank_name || "", bankAccount: data.bank_account || "", address: data.address || "" } : null;
 }
 // One mobile number per account: once the account has one, the checkout field is filled in and locked
 function sbLockMobile() {
   const f = $("#checkout-form"); if (!f || !f.phone) return;
   const m = sbProfile && sbProfile.mobile;
   if (m) { f.phone.value = m; f.phone.readOnly = true; } else f.phone.readOnly = false;
+}
+// The location given at registration is the delivery address: filled in and locked at checkout (the database also enforces it)
+function sbLockAddress() {
+  const f = $("#checkout-form"); if (!f || !f.address) return;
+  if (!$("#locked-field-style")) {
+    const st = document.createElement("style"); st.id = "locked-field-style";
+    st.textContent = "#checkout-form input[readonly],#checkout-form textarea[readonly]{background:#e3e9ef;cursor:not-allowed}";
+    document.head.append(st);
+  }
+  let note = $("#address-lock-note");
+  if (!note) {
+    note = document.createElement("small"); note.id = "address-lock-note"; note.style.color = "var(--muted)";
+    note.textContent = "🔒 This is the location you registered with. Orders are delivered here.";
+    f.address.after(note);
+  }
+  const a = sbProfile && sbProfile.address;
+  if (a) { f.address.value = a; f.address.readOnly = true; f.address.dataset.locked = "1"; note.hidden = false; }
+  else {
+    if (f.address.dataset.locked) { f.address.value = ""; delete f.address.dataset.locked; }   // another account signed in or out: clear the old address
+    f.address.readOnly = false; note.hidden = true;
+  }
 }
 // ---------- Saved cart: each account keeps its own cart in Supabase ----------
 let sbCartTimer = null;
@@ -1266,7 +1290,7 @@ function syncPaySub() {   // Digital Wallet, Bank Transfer, Credit Card and Debi
 }
 $("#checkout-form").addEventListener("change", syncPaySub);
 $("#checkout-form").addEventListener("reset", () => setTimeout(syncPaySub));
-renderCheckout = (orig => () => { orig(); sbShowBalances(); sbLockMobile(); syncPaySub(); })(renderCheckout);
+renderCheckout = (orig => () => { orig(); sbShowBalances(); sbLockMobile(); sbLockAddress(); syncPaySub(); })(renderCheckout);
 saveCart = (orig => () => { orig(); sbQueueCartSave(); })(saveCart);
 
 if (SB) {
