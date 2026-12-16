@@ -74,6 +74,10 @@ const statLabel = { in: 'In stock', low: 'Low stock', out: 'Out of stock' };
 const pill = (cls, txt) => `<span class="pill p-${String(cls).replace(/ /g, '-')}">${esc(txt)}</span>`;
 document.head.insertAdjacentHTML('beforeend', '<style>.p-Out-for-delivery{background:var(--bluebg);color:var(--blue)}</style>');
 const ORDER_STATUSES = ['Pending', 'Processing', 'Out for delivery', 'Completed', 'Cancelled'];
+// Orders are handled by staff: Process, then Out for delivery. After 2 hours without moving on, an order is flagged Overdue (nothing changes by itself).
+const OVERDUE_MS = 2 * 3600000;
+const isOverdue = o => (o.status === 'Pending' || o.status === 'Processing') && Date.now() - o.ts > OVERDUE_MS;
+const orderFlag = o => isOverdue(o) ? '<small style="color:#b42318;font-weight:700">Overdue: over 2 hours</small>' : (o.status === 'Pending' || o.status === 'Processing') ? '<small>Waiting for staff</small>' : '';
 // Product names of an order, e.g. "ZQORIX Vision VZ-560 ×2"
 const orderLines = o => (o.items || []).map(i => { const p = db.products.find(x => x.id === i.pid); return (p ? p.name : i.name || 'Product') + (i.q > 1 ? ' ×' + i.q : ''); });
 const orderProductText = o => orderLines(o).join(', ');
@@ -218,7 +222,7 @@ function modal(title, fields, label, fn, note = '') {
 }
 function panel(title, body, buttons, cls = '') {
   const m = $('#modal');
-  m.innerHTML = `<div class="mbox ${cls}"><h3>${title}</h3>${body}<div class="mact">${buttons.map((b, i) => `<button class="btn ${b.c === undefined ? 'ghost' : b.c}" data-i="${i}">${b.l}</button>`).join('')}</div></div>`;
+  m.innerHTML = `<div class="mbox ${cls}"><h3>${title}</h3>${body}<div class="mact">${buttons.map((b, i) => `<button class="btn ${b.c === undefined ? 'ghost' : b.c}" data-i="${i}"${b.d ? ' disabled' : ''}${b.t ? ` title="${b.t}"` : ''}>${b.l}</button>`).join('')}</div></div>`;
   m.hidden = false;
   m.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { const x = buttons[b.dataset.i]; closeModal(); if (x.fn) x.fn(); });
 }
@@ -371,7 +375,7 @@ const VIEWS = {
       <input type="date" value="${ui.ordDate}" onchange="upd('ordDate',this.value)"></div>
     <table class="tbl"><tr>${sth('orders', 'no', 'Order')}${sth('orders', 'customer', 'Customer')}<th>Products</th>${sth('orders', 'pay', 'Payment method')}${sth('orders', 'total', 'Price')}${sth('orders', 'status', 'Status')}</tr>
     ${list.map(o => `<tr class="click" onclick="orderDetail(${o.no})"><td><b>#ZPU-${o.no}</b><small>${when(o.ts)}</small></td><td><b>${esc(o.customer)}</b><small>Customer</small></td><td>${orderLines(o).map(l => `<div>${esc(l)}</div>`).join('') || '<small>Not itemized</small>'}</td><td>${esc(o.pay)}</td><td><b>${peso(o.total)}</b></td>
-      <td>${pill(o.status, o.status)}<small>Automatic</small></td></tr>`).join('') || '<tr><td colspan="6"><div class="empty"><b>No orders found</b>Adjust the filters or check back when customers place orders.</div></td></tr>'}</table></div>`;
+      <td>${pill(o.status, o.status)}${orderFlag(o)}</td></tr>`).join('') || '<tr><td colspan="6"><div class="empty"><b>No orders found</b>Adjust the filters or check back when customers place orders.</div></td></tr>'}</table></div>`;
   },
  
   reports() {
@@ -548,7 +552,13 @@ function receiptHTML(o, forPrint) {
 }
 function orderDetail(no) {
   const o = db.orders.find(x => x.no === no); if (!o) return;
-  const btns = [{ l: 'Close' }, { l: 'Print receipt', fn: () => printReceipt(no) }];
+  const btns = [{ l: 'Close' }];
+  if (o.status === 'Pending' || o.status === 'Processing') {
+    const pend = o.status === 'Pending';
+    btns.push({ l: pend ? 'Process' : 'Processed', c: pend ? '' : 'ghost', d: !pend, t: pend ? 'Start preparing this order' : 'Already processed', fn: () => advanceOrder(no, 'Processing') });
+    btns.push({ l: 'Out for delivery', c: '', d: pend, t: pend ? 'Process the order first' : 'The order is leaving now', fn: () => advanceOrder(no, 'Out for delivery') });
+  }
+  btns.push({ l: 'Print receipt', fn: () => printReceipt(no) });
   if (o.status === 'Out for delivery') btns.push({ l: 'Resend delivery email', c: '', fn: () => sendDeliveryEmail(o) });
   panel('Receipt', receiptHTML(o), btns, 'receipt');
 }
@@ -556,6 +566,24 @@ function printReceipt(no) {
   const o = db.orders.find(x => x.no === no), w = window.open('', '_blank', 'width=420,height=700'); if (!w) return toast('Allow pop-ups to print the receipt');
   w.document.write(`<title>Receipt #ZPU-${o.no}</title><style>body{margin:0;padding:24px;max-width:380px;margin:auto;background:#fff}${RCPT_CSS}</style>${receiptHTML(o, true)}`);
   w.document.close(); w.print();
+}
+// Staff buttons on the receipt: Pending -> Processing -> Out for delivery (in that order only)
+async function advanceOrder(no, to) {
+  const o = db.orders.find(x => x.no === no); if (!o) return;
+  const from = to === 'Processing' ? 'Pending' : 'Processing';
+  if (o.status !== from) return toast(to === 'Out for delivery' ? 'Process the order first.' : 'This order is not Pending anymore.');
+  if (SBON) {
+    try {
+      const ok = await ZSB.claimStatus(no, [from], to);   // only changes it if it is still in the expected status
+      if (!ok) { toast('Someone else already changed this order.'); const r = await ZSB.refresh('orders'); if (r && r !== 'busy') ZSB.onRemote('orders', r); return; }
+    } catch (e) { return toast('Could not update the order: ' + (e.message || e)); }
+  }
+  o.status = to;
+  log(to === 'Processing' ? 'Order processing' : 'Order out for delivery', '#ZPU-' + no);
+  toast(to === 'Processing' ? 'Order is now Processing' : 'Order is now Out for delivery');
+  render();
+  if (to === 'Out for delivery') { orderDetail(no); sendDeliveryEmail(o); }   // the receipt stays open with the new status
+  else orderDetail(no);
 }
 function setStatus(no, s) {
   const o = db.orders.find(x => x.no === no);
@@ -897,39 +925,17 @@ if (tok === 'local') {
   if (u) start({ name: u.name, email: u.email, role: u.role });
 } else if (tok) fetch('/api/me', { headers: { Authorization: 'Bearer ' + tok } }).then(r => r.ok ? r.json() : null).then(u => { if (u) start(u); }).catch(() => {});
 
-// ---------- Automatic order status ----------
-// 1) A new order becomes Processing as soon as it arrives.
-// 2) When the first delivery date shown to the customer arrives, Processing becomes Out for delivery.
-// 3) The customer taps "Order received" on the store, which sets the order to Completed.
+// ---------- Order status ----------
+// Orders no longer move by themselves. Staff press Process, then Out for delivery, on the order receipt.
+// Out for delivery can only be pressed after Process. After 2 hours an order still waiting is flagged Overdue.
+// The customer taps "Order received" on the store, which sets the order to Completed.
 const DELIVERY_FIRST_DAY = 3;   // keep equal to the first number of DELIVERY_DAYS on the store site (and in 06_order_automation.sql)
 const deliveryDay = ts => { const d = new Date(ts); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + DELIVERY_FIRST_DAY); return d.getTime(); };
 // Moves this portal's orders along by itself (used when the database function is not installed yet, and in browser-only mode)
-function autoAdvanceLocal() {
-  const today = new Date().setHours(0, 0, 0, 0), out = []; let changed = false;
-  db.orders.forEach(o => {
-    if (o.status === 'Pending') { o.status = 'Processing'; log('Order processing', '#ZPU-' + o.no); changed = true; }
-    if (o.status === 'Processing' && deliveryDay(o.ts) <= today) { o.status = 'Out for delivery'; log('Order out for delivery', '#ZPU-' + o.no); changed = true; out.push(o); }
-  });
-  if (changed) { save(); softRender(); }
-  return out;
-}
+function autoAdvanceLocal() { return []; }   // kept so older calls still work; it no longer changes any order
 async function autoAdvanceOrders() {
   if (!me) return;
-  autoAdvancePOs();
-  if (SBON) {   // the database does the work; this portal then emails the customers whose orders just went out for delivery
-    try {
-      const { data, error } = await ZSB.client.rpc('auto_advance_orders');
-      if (error || !data) { autoAdvanceLocal().forEach(sendDeliveryEmail); return; }   // database function missing: do it from the portal instead
-      const out = data.out || [];
-      if ((data.processing || []).length || out.length) {
-        const r = await ZSB.refresh('orders');
-        if (r && r !== 'busy') ZSB.onRemote('orders', r);
-        out.forEach(no => { const o = db.orders.find(x => x.no === no); if (o) sendDeliveryEmail(o); });
-      }
-    } catch (e) { /* offline: tries again in a minute */ }
-    return;
-  }
-  autoAdvanceLocal();
+  autoAdvancePOs();   // purchase orders (suppliers) keep their own schedule; customer orders are handled by staff
 }
 setInterval(() => { if (!document.hidden) { autoAdvanceOrders(); loadReturns(); } }, 60000);
 
