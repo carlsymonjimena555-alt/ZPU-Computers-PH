@@ -724,6 +724,8 @@ function exportLogs() { downloadCSV('zpu-audit-logs.csv', [['User', 'Action', 'A
 // Purchase order status is automatic: Ordered -> Out for delivery (when the arrival time is reached) -> Completed (when the stock is received).
 const poS = o => o.status === 'In transit' ? 'Out for delivery' : o.status === 'Received' ? 'Completed' : o.status; // older rows keep working
 const poOpen = o => ['Ordered', 'Out for delivery'].includes(poS(o));
+// An order can be cancelled only while it is still "Ordered" and its arrival date and time has not been reached.
+const canCancelPO = o => poS(o) === 'Ordered' && !(o.eta && o.eta <= Date.now());
 const poCls = { Ordered: 'Pending', 'Out for delivery': 'Out for delivery', Completed: 'Completed', Cancelled: 'Cancelled' };
 const TERMS = ['Net 13', 'Net 30', '50% upfront', 'Cash on delivery'];
 const SUP_LOCS = ['Bacolod City', 'Talisay City', 'Silay City'];
@@ -788,26 +790,18 @@ const poSum = o => o.items.slice(0, 2).map(i => esc(i.name)).join(', ') + (o.ite
 
 VIEWS.suppliers = function () {
   ensureSupplierDefaults();
-  const t = ui.supTab, q = ui.q.trim().toLowerCase(), tabs = [['brands', 'Supplier brands'], ['resupply', 'Needs resupply'], ['orders', 'Transactions'], ['arrivals', 'Arrivals'], ['damaged', 'Damaged items']];
-  const needBrands = brandList().map(b => [b, brandStats(b)]).filter(x => x[1].need.length);
+  if (ui.supTab === 'orders') ui.supTab = 'arrivals'; // the Transactions tab no longer exists
+  const t = ui.supTab, q = ui.q.trim().toLowerCase(), tabs = [['brands', 'Supplier brands'], ['resupply', 'Needs resupply'], ['arrivals', 'Arrivals'], ['damaged', 'Damaged items']];
   let body = '', act = '<button class="btn" onclick="newPO()">+ Request resupply</button>';
   if (t === 'brands') {
     const list = brandList().filter(b => !q || b.toLowerCase().includes(q) || supInfo(b).contact.toLowerCase().includes(q));
     body = `<div class="tools"><input class="grow" id="sq" type="text" placeholder="Search supplier brand or manager" value="${esc(ui.q)}" oninput="upd('q',this.value,'#sq')"><span class="muted">${list.length} brands</span></div>
     <table class="tbl"><tr><th>Brand</th><th>Brand manager</th><th>Lead time</th><th>Products</th><th>Resupply</th><th>On order</th></tr>${pageOf(list).map(b => { const s = brandStats(b), i = supInfo(b); return `<tr class="click" onclick="brandDetail(${bj(b)})"><td><div class="pr"><span class="th" style="background:#e6f6f8;color:#0899b0">${esc(b.slice(0, 3))}</span><div><b>${esc(b)}</b><small>${s.cats.length} categor${s.cats.length === 1 ? 'y' : 'ies'} · ${esc(i.address)}</small></div></div></td><td>${i.contact ? esc(i.contact) : '<span class="muted">No manager set</span>'}<small>${esc(i.phone || i.email || '')}</small></td><td>${i.leadDays ? i.leadDays + ' days' : '<span class="muted">Not set</span>'}<small>${esc(i.terms)}</small></td><td>${s.ps.length}</td><td>${s.need.length ? pill(s.out ? 'out' : 'low', s.need.length + (s.need.length === 1 ? ' item' : ' items')) : pill('in', 'Stocked')}</td><td>${s.open.length ? `${s.open.length} order${s.open.length > 1 ? 's' : ''}<small>${etaText(Math.min(...s.open.map(o => o.eta))).t}</small>` : '<span class="muted">None</span>'}</td></tr>`; }).join('') || '<tr><td colspan="6"><div class="empty"><b>No brands found</b>Try a different search.</div></td></tr>'}</table>${pager(list.length)}`;
   } else if (t === 'resupply') {
-    const list = db.products.filter(p => (ui.supStat === 'all' || (ui.supStat === 'out' ? stat(p) === 'out' : stat(p) !== 'in')) && (!ui.supBrand || p.brand === ui.supBrand) && (!q || pmatch(p, q))).sort((a, b) => a.stock - b.stock);
-    body = `<div class="ch"><div><h3>Brands that need resupply</h3><small>Select a brand to see only its products</small></div></div>
-    <div class="chips"><button class="chip2 ${ui.supBrand ? '' : 'on'}" onclick="upd('supBrand','')">All brands</button>${needBrands.map(x => `<button class="chip2 ${ui.supBrand === x[0] ? 'on' : ''}" onclick="upd('supBrand',${bj(x[0])})">${esc(x[0])}<i>${x[1].need.length}</i></button>`).join('') || '<span class="muted">Every brand is stocked.</span>'}</div>
-    <div class="tools" style="border-top:1px solid var(--line)"><input class="grow" id="rq" type="text" placeholder="Search products to resupply (name, SKU, brand, category)" value="${esc(ui.q)}" oninput="upd('q',this.value,'#rq')">
+    const list = db.products.filter(p => (ui.supStat === 'all' || (ui.supStat === 'out' ? stat(p) === 'out' : stat(p) !== 'in')) && (!q || pmatch(p, q))).sort((a, b) => a.stock - b.stock);
+    body = `    <div class="tools"><input class="grow" id="rq" type="text" placeholder="Search products to resupply (name, SKU, brand, category)" value="${esc(ui.q)}" oninput="upd('q',this.value,'#rq')">
       <select onchange="upd('supStat',this.value)">${[['need', 'Low and out of stock'], ['out', 'Out of stock only'], ['all', 'All products']].map(a => `<option value="${a[0]}" ${ui.supStat === a[0] ? 'selected' : ''}>${a[1]}</option>`).join('')}</select></div>
     <table class="tbl"><tr><th>Product</th><th>Brand</th><th>Stock</th><th>Status</th><th>On order / arrival</th><th></th></tr>${pageOf(list).map(p => { const inc = incoming(p.id); return `<tr class="click" onclick="newPO(null,${p.id})"><td><div class="pr">${thumb(p)}<div><b>${esc(p.name)}</b><small>${p.sku}</small></div></div></td><td>${esc(p.brand)}<small>${esc(p.cat)}</small></td><td>${p.stock} units</td><td>${pill(stat(p), statLabel[stat(p)])}</td><td>${inc ? `<b>${inc} units</b><small>${dt(incomingEta(p.id))}</small>` : '<span class="muted">Nothing ordered</span>'}</td><td><button class="btn ghost" style="height:34px;padding:0 14px" onclick="event.stopPropagation();newPO(null,${p.id})">Order</button></td></tr>`; }).join('') || '<tr><td colspan="6"><div class="empty"><b>No products found</b>Nothing matches this search or filter.</div></td></tr>'}</table>${pager(list.length)}`;
-  } else if (t === 'orders') {
-    const list = [...db.pos].sort((a, b) => b.ts - a.ts).filter(o => poS(o) !== 'Completed' && (!ui.poStat || poS(o) === ui.poStat) && (!q || ('po-' + o.no).includes(q) || o.brand.toLowerCase().includes(q) || o.items.some(i => i.name.toLowerCase().includes(q))));
-    act = '<button class="btn ghost" onclick="exportPOs()">Export CSV</button>' + act;
-    body = `<div class="tools"><input class="grow" id="oq" type="text" placeholder="Search PO number, brand, or product" value="${esc(ui.q)}" oninput="upd('q',this.value,'#oq')">
-      <select onchange="upd('poStat',this.value)"><option value="">All statuses</option>${['Ordered', 'Out for delivery', 'Cancelled'].map(s => `<option ${ui.poStat === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
-    <table class="tbl"><tr><th>Purchase order</th><th>Brand</th><th>Items</th><th>Total</th><th>Status</th><th>Arrival</th></tr>${pageOf(list).map(o => `<tr class="click" onclick="poDetail(${o.no})"><td><b>PO-${o.no}</b><small>${when(o.ts)}</small></td><td>${esc(o.brand)}</td><td>${o.items.reduce((s, i) => s + i.q, 0)} units<small>${poSum(o)}</small></td><td><b>${peso(o.total)}</b></td><td>${pill(poCls[poS(o)], poS(o))}</td><td>${poOpen(o) ? `${dt(o.eta)}<small>${etaText(o.eta).t}</small>` : poS(o) === 'Completed' ? `Completed<small>${when(o.receivedTs)}</small>` : '<span class="muted">—</span>'}</td></tr>`).join('') || '<tr><td colspan="6"><div class="empty"><b>No transactions found</b>Create a purchase order to resupply a brand.</div></td></tr>'}</table>${pager(list.length)}`;
   } else if (t === 'damaged') {
     // Damaged units from supplier deliveries. They were never added to stock, so they are not part of the inventory.
     const all = db.pos.flatMap(o => o.items.filter(i => i.damaged > 0).map(i => ({ o, i, amt: i.damaged * (i.cost || 0) }))).sort((x, y) => (y.o.receivedTs || 0) - (x.o.receivedTs || 0));
@@ -824,9 +818,12 @@ VIEWS.suppliers = function () {
   } else {
     const list = openPOs().sort((a, b) => a.eta - b.eta).filter(o => !q || o.brand.toLowerCase().includes(q) || ('po-' + o.no).includes(q) || o.items.some(i => i.name.toLowerCase().includes(q)));
     const done = db.pos.filter(o => poS(o) === 'Completed').sort((a, b) => b.receivedTs - a.receivedTs);
+    const cancelled = db.pos.filter(o => poS(o) === 'Cancelled').sort((a, b) => ((b.extra || {}).cancelledTs || b.ts) - ((a.extra || {}).cancelledTs || a.ts));
+    act = '<button class="btn ghost" onclick="exportPOs()">Export CSV</button>' + act;
     body = `<div class="tools"><input class="grow" id="aq" type="text" placeholder="Search incoming brand, PO, or product" value="${esc(ui.q)}" oninput="upd('q',this.value,'#aq')"><span class="muted">${list.length} incoming</span></div>
     ${list.map(o => { const e = etaText(o.eta); return `<div class="row click" onclick="poDetail(${o.no})"><div><b>PO-${o.no} · ${esc(o.brand)}</b><small>${poSum(o)} · ${o.items.reduce((s, i) => s + i.q, 0)} units</small></div><div style="text-align:right">${pill(e.c, e.t)}<small style="margin-top:4px">${dt(o.eta)}</small></div></div>`; }).join('') || '<div class="empty"><b>No incoming orders</b>Orders you place will show their arrival time here.</div>'}
-    ${done.length ? `<div class="ch" style="border-top:1px solid var(--line)"><div><h3>Completed</h3><small>Delivered orders that were added to stock</small></div></div>${done.map(o => `<div class="row click" onclick="poDetail(${o.no})"><div><b>PO-${o.no} · ${esc(o.brand)}</b><small>${poSum(o)}${poNote(o) ? ' · ' + esc(poNote(o)) : ''}</small></div><div style="text-align:right">${pill('Completed', 'Completed')}<small style="margin-top:4px">${when(o.receivedTs)}</small></div></div>`).join('')}` : ''}`;
+    ${done.length ? `<div class="ch" style="border-top:1px solid var(--line)"><div><h3>Completed</h3><small>Delivered orders that were added to stock</small></div></div>${done.map(o => `<div class="row click" onclick="poDetail(${o.no})"><div><b>PO-${o.no} · ${esc(o.brand)}</b><small>${poSum(o)}${poNote(o) ? ' · ' + esc(poNote(o)) : ''}</small></div><div style="text-align:right">${pill('Completed', 'Completed')}<small style="margin-top:4px">${when(o.receivedTs)}</small></div></div>`).join('')}` : ''}
+    ${cancelled.length ? `<div class="ch" style="border-top:1px solid var(--line)"><div><h3>Cancelled</h3><small>Orders cancelled before they went out for delivery</small></div></div>${cancelled.map(o => `<div class="row click" onclick="poDetail(${o.no})"><div><b>PO-${o.no} · ${esc(o.brand)}</b><small>${poSum(o)}</small></div><div style="text-align:right">${pill('Cancelled', 'Cancelled')}<small style="margin-top:4px">${when((o.extra || {}).cancelledTs || o.ts)}</small></div></div>`).join('')}` : ''}`;
   }
   return head('Suppliers', 'Manage supplier brands, resupply low stock, and track when orders arrive.', act) +
     `<div class="tabs">${tabs.map(a => `<button class="${t === a[0] ? 'on' : ''}" onclick="supTabSet('${a[0]}')">${a[1]}</button>`).join('')}</div><div class="card">${body}</div>`;
@@ -903,7 +900,7 @@ function newPO(brand, pid) {
     const mg = $('#po_mgr').value.trim(), ct = $('#po_ct').value.trim(), si = supInfo(b);
     if (mg) si.contact = mg; if (ct) { if (ct.includes('@')) si.email = ct; else si.phone = ct; } // keep the brand's manager details up to date
     db.pos.unshift({ no, brand: b, items, total: items.reduce((s, x) => s + x.q * x.cost, 0), status: 'Ordered', ts: Date.now(), eta: etaTs, note: $('#po_n').value.trim(), extra: { terms: $('#po_terms').value } });
-    log('Resupply requested', `PO-${no} · ${b}`); toast(`Resupply request PO-${no} sent`); closeModal(); ui.supTab = 'orders'; ui.q = ''; ui.page = 0; if (ui.view !== 'suppliers') go('suppliers'); else render();
+    log('Resupply requested', `PO-${no} · ${b}`); toast(`Resupply request PO-${no} sent`); closeModal(); ui.supTab = 'arrivals'; ui.q = ''; ui.page = 0; if (ui.view !== 'suppliers') go('suppliers'); else render();
   };
   tot(); (pid ? f.querySelector(`input[data-pid="${pid}"][data-k="q"]`) : $('#po_mgr')).focus();
 }
@@ -911,15 +908,23 @@ function poDetail(no) {
   const o = db.pos.find(x => x.no === no); if (!o) return;
   const open = poOpen(o), st = poS(o), ex = o.extra || {}, dmg = poDmg(o), e = etaText(o.eta), kv = (k, v) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`;
   const btns = [{ l: 'Close' }];
-  // No cancel / mark in transit / change arrival: the status follows the schedule by itself.
+  // Status follows the schedule by itself. Cancel is only offered until the order goes out for delivery.
+  if (canCancelPO(o)) btns.push({ l: 'Cancel order', c: 'danger', fn: () => confirmBox(`Cancel PO-${no} to ${esc(o.brand)}? Nothing will be added to stock or expenses.${/50%/.test(ex.terms || (db.sup[o.brand] || {}).terms || '') ? ' You already paid ' + peso(o.total / 2) + ' upfront, so ask the supplier for that refund.' : ''} You cannot cancel it once it is out for delivery.`, 'Yes, cancel order', () => cancelPO(no)) });
   if (open) btns.push({ l: 'Receive stock', c: '', fn: () => receivePO(no) });
   if (st === 'Completed' && dmg && !ex.retTs) btns.push({ l: 'Return damaged items', c: '', fn: () => returnDamaged(no) });
   if (st === 'Completed' && dmg && ex.retTs && !ex.refundTs) btns.push({ l: 'Receive refund', c: '', fn: () => receiveRefund(no) });
   panel(`Purchase order PO-${o.no}`, `<p class="muted">Placed ${when(o.ts)}</p>${kv('Supplier brand', esc(o.brand))}<div class="kv"><span>Status</span>${pill(poCls[st], st)}</div>
-    ${open ? `<div class="kv"><span>Expected arrival</span><div style="text-align:right"><b>${dt(o.eta)}</b>${pill(e.c, e.t)}</div></div>` : st === 'Completed' ? kv('Received', dt(o.receivedTs)) : ''}${o.note ? kv('Note', esc(o.note)) : ''}
+    ${open ? `<div class="kv"><span>Expected arrival</span><div style="text-align:right"><b>${dt(o.eta)}</b>${pill(e.c, e.t)}</div></div>` : st === 'Completed' ? kv('Received', dt(o.receivedTs)) : ''}${st === 'Cancelled' ? kv('Cancelled', dt(ex.cancelledTs || o.ts)) : ''}${open && !canCancelPO(o) ? '<p class="muted" style="margin:4px 0 8px">This order is out for delivery, so it can no longer be cancelled.</p>' : ''}${o.note ? kv('Note', esc(o.note)) : ''}
     ${kv('Payment terms', esc(ex.terms || (db.sup[o.brand] || {}).terms || 'Not set'))}<p class="muted" style="margin:-4px 0 8px">${esc(payInfo(o))}</p>
     <p class="sec">Items</p>${o.items.map(i => `<div class="kv"><span>${esc(i.name)} × ${i.q}<small>${peso(i.cost)} each${i.damaged ? ' · ' + i.damaged + ' damaged' : ''}</small></span><b>${peso(i.q * i.cost)}</b></div>`).join('')}${kv('Total', peso(o.total))}
     ${dmg ? `<p class="sec">Damaged items</p>${kv('Damaged units', dmg)}${kv('Money to receive from supplier', peso(ex.refund || 0))}${kv('Returned to supplier', ex.retTs ? dt(ex.retTs) : 'Not yet')}${kv('Refund received', ex.refundTs ? dt(ex.refundTs) : 'Not yet')}` : ''}`, btns, 'wide');
+}
+function cancelPO(no) {
+  const o = db.pos.find(x => x.no === no); if (!o) return;
+  autoAdvancePOs(true); // if the arrival time has just passed, the order is already out for delivery
+  if (!canCancelPO(o)) { toast(`PO-${no} is already out for delivery and can no longer be cancelled.`); return render(); }
+  o.status = 'Cancelled'; o.extra = { ...(o.extra || {}), cancelledTs: Date.now() };
+  log('Purchase order cancelled', 'PO-' + no); toast(`PO-${no} cancelled`); render();
 }
 function receivePO(no) {
   const o = db.pos.find(x => x.no === no); if (!o) return;
@@ -942,9 +947,15 @@ function setPO(no, s, dm) {
     o.extra = { ...(o.extra || {}), refund };
     log('Purchase order completed', 'PO-' + no + (poDmg(o) ? ' · ' + poDmg(o) + ' damaged' : ''));
     toast(`PO-${no} completed` + (poDmg(o) ? `. ${poDmg(o)} damaged: return them to the supplier` : ''));
-    ui.supTab = 'arrivals'; ui.q = ''; ui.page = 0; closeModal(); if (ui.view !== 'suppliers') return go('suppliers'); render(); return;
+    closeModal(); ui.q = ''; ui.expCat = ''; ui.expMonth = ''; go('expenses'); showPOExpense(no); return;
   }
   log('Purchase order ' + s.toLowerCase(), 'PO-' + no); toast(`PO-${no} ${s.toLowerCase()}`); render();
+}
+// The database adds the expense for a received order a moment after the save, so reload Expenses until it appears.
+function showPOExpense(no) {
+  let tries = 0;
+  const look = async () => { await loadExpenses(); if (ui.view !== 'expenses' || (ui.expenses || []).some(e => e.po_no === no) || ++tries > 6) return; setTimeout(look, 1500); };
+  setTimeout(look, 1000);
 }
 function returnDamaged(no) {
   const o = db.pos.find(x => x.no === no); if (!o) return;
