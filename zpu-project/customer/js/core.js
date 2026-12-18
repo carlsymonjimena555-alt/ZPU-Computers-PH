@@ -42,8 +42,8 @@ const SUB_ICON = {
 const TWO_WORD_BRANDS = ["Cooler Master", "Lian Li", "Fractal Design", "Royal Kludge"];
 
 const products = [];
-// Hides the (Z...) brand names on screen; the database is not changed. "ZPU" is the shop name, so it stays.
-function noBrand(s) { return String(s || "").replace(/\bZ[A-Z]*BOOK\b/g, "Laptop").replace(/\bZ(?!PU\b)[A-Z]{3,}\b\s*/g, ""); }
+// Product names are shown exactly as saved in the database, brand included (for example "ZAVYBOOK Lite 14"), the same as on the manager side.
+function noBrand(s) { return String(s || ""); }
 const BM = [1, 0.96, 1.05];                                   // each brand's price is a little different
 const r5 = n => Math.max(95, Math.round(n / 10) * 10 - 5);   // prices end in 5, like 4,495
 function addProducts(category, subcategory, rows) {
