@@ -191,7 +191,7 @@ button:disabled{opacity:.45;cursor:default;pointer-events:none}
 .po-lines .tbl tr.on td{background:var(--tealbg)}
 .po-lines .r,.tbl th.r{text-align:right}.po-lines .lt{font-weight:700;white-space:nowrap}
 .po-lines input{width:110px;text-align:right}
-.stp{display:flex;align-items:center;gap:4px}.stp input{width:72px;text-align:center;-moz-appearance:textfield}
+.stp{display:flex;align-items:center;gap:4px}.stp input{width:72px;text-align:center;-moz-appearance:textfield;appearance:textfield}
 .stp input::-webkit-outer-spin-button,.stp input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
 .stp button{width:34px;height:40px;border:1px solid var(--line);border-radius:8px;background:#fff;font-weight:700;font-size:16px;color:var(--teal)}
 .stp button:hover{background:var(--tealbg);border-color:var(--teal)}
