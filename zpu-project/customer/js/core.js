@@ -918,16 +918,17 @@ const STATIC_PRODUCTS = SB ? products.slice() : [];
 async function sbLoadProducts() {
   const rows = [];
   for (let from = 0; ; from += 1000) {
-    const { data, error } = await SB.from("products").select("id,name,brand,category,subcategory,price,old_price,stock").gt("price", 0).order("id").range(from, from + 999);
+    const { data, error } = await SB.from("products").select("id,name,brand,category,subcategory,price,old_price,stock,image").gt("price", 0).order("id").range(from, from + 999);
     if (error) throw error;
     rows.push(...data);
     if (data.length < 1000) break;
   }
   const next = rows.map(r => ({
     id: "p" + r.id, name: noBrand(r.name), brand: "", category: r.category, subcategory: r.subcategory,
-    price: Number(r.price), stock: Number(r.stock), old: Number(r.old_price) || 0, icon: SUB_ICON[r.subcategory] || "📦"
+    price: Number(r.price), stock: Number(r.stock), old: Number(r.old_price) || 0, icon: SUB_ICON[r.subcategory] || "📦",
+    image: r.image || ""   // photo added by the manager (shown instead of the default picture)
   }));
-  const sig = JSON.stringify(next.map(p => [p.id, p.name, p.price, p.stock]));
+  const sig = JSON.stringify(next.map(p => [p.id, p.name, p.price, p.stock, p.image]));
   if (sig === sbSig) return false;               // nothing changed: do not redraw the page
   sbSig = sig;
   products.splice(0, products.length, ...next);

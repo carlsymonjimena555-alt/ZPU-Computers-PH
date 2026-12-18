@@ -184,12 +184,19 @@ function modal(title, fields, label, fn, note = '') {
   m.innerHTML = `<form class="mbox f" autocomplete="off"><h3>${title}</h3>${note ? `<p class="muted">${note}</p>` : ''}
     ${fields.map(f => `<label for="${f.search ? 'ps_' : 'f_'}${f.n}">${f.l}</label>` + (f.search
       ? `<input type="hidden" id="f_${f.n}" name="${f.n}" value="${esc(f.v ?? '')}"><input class="psearch" id="ps_${f.n}" type="text" autocomplete="off" placeholder="${esc(f.p || '')}"><div class="plist" id="pl_${f.n}" hidden></div>`
+      : f.file
+      ? `<div class="photo-field"><img id="prev_${f.n}" class="pphoto-prev" alt="" ${f.v ? `src="${esc(f.v)}"` : 'hidden'}><input id="f_${f.n}" name="${f.n}" type="file" accept="image/jpeg,image/png,image/webp"><small class="muted">JPG, PNG or WebP. It is resized automatically and shown on the customer store.</small>${f.v ? '<label class="rmimg"><input type="checkbox" name="rmimg"> Remove this photo (the store shows the default picture)</label>' : ''}</div>`
       : f.opts
       ? `<select id="f_${f.n}" name="${f.n}">${f.opts.map(o => `<option value="${esc(o[0])}" ${String(o[0]) === String(f.v) ? 'selected' : ''}>${esc(o[1])}</option>`).join('')}</select>`
       : `<input id="f_${f.n}" name="${f.n}" type="${f.t || 'text'}" value="${esc(f.v ?? '')}" ${f.min !== undefined ? `min="${f.min}"` : ''} ${f.step ? `step="${f.step}"` : ''} placeholder="${f.p || ''}">`)).join('')}
     <p class="err" id="merr"></p><div class="mact"><button type="button" class="btn ghost" id="mcancel">Cancel</button><button class="btn">${label}</button></div></form>`;
   m.hidden = false;
   $('#mcancel').onclick = closeModal;
+  if (!$('#photo-style')) { const st = document.createElement('style'); st.id = 'photo-style'; st.textContent = '.pphoto-prev{display:block;width:100%;max-height:170px;object-fit:contain;border:1px solid #e3e8ee;border-radius:10px;background:#f1f5f9;margin-bottom:8px}.pphoto-prev[hidden]{display:none}.photo-field small{display:block;margin-top:6px}.rmimg{display:flex;gap:8px;align-items:center;margin-top:8px;font-size:13px;font-weight:400}'; document.head.append(st); }
+  fields.filter(f => f.file).forEach(f => {   // show the chosen picture straight away
+    const inp = $('#f_' + f.n), prev = $('#prev_' + f.n);
+    inp.onchange = () => { const file = inp.files[0]; if (file) { prev.src = URL.createObjectURL(file); prev.hidden = false; } };
+  });
   fields.filter(f => f.search).forEach(f => {
     const hid = $('#f_' + f.n), box = $('#ps_' + f.n), list = $('#pl_' + f.n);
     const start = f.pool.find(p => p.id == f.v); if (start) box.value = start.name;
@@ -482,32 +489,60 @@ const VIEWS = {
 function inPeriod(ts, p) { const d = Date.now(); return p === 'today' ? sameDay(ts, d) : p === 'week' ? d - ts < 7 * DAY : d - ts < 30 * DAY; }
 const prodOpts = sell => db.products.filter(p => !sell || (p.price > 0 && p.stock > 0)).map(p => [p.id, `${p.name} (${p.stock} in stock)`]);
  
+// ---------- Product photos ----------
+function shrinkPhoto(file, max = 900) {   // JPG/PNG/WebP -> a JPEG of at most 900 px, so uploads stay small and fast
+  return new Promise((resolve, reject) => {
+    if (!/^image\/(jpeg|png|webp)$/.test(file.type)) return reject(new Error('Choose a JPG, PNG or WebP picture.'));
+    if (file.size > 15 * 1024 * 1024) return reject(new Error('That picture is too big (limit 15 MB).'));
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement('canvas');
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      c.toBlob(b => b ? resolve(b) : reject(new Error('Could not read that picture.')), 'image/jpeg', 0.86);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Could not read that picture.')); };
+    img.src = url;
+  });
+}
+async function productPhotoUrl(file, id) {
+  const blob = await shrinkPhoto(file);
+  if (SBON) return ZSB.uploadProductImage(blob, id);   // saved online; the customer store reads it from there
+  return new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(blob); });
+}
 function addProduct() {
   modal('Add product', [
     { n: 'name', l: 'Product name' }, { n: 'brand', l: 'Brand' }, { n: 'cat', l: 'Category' }, { n: 'sku', l: 'SKU' },
-    { n: 'price', l: 'Price (₱)', t: 'number', min: 0 }, { n: 'stock', l: 'Opening stock', t: 'number', min: 0 }
-  ], 'Add product', d => {
+    { n: 'price', l: 'Price (₱)', t: 'number', min: 0 }, { n: 'stock', l: 'Opening stock', t: 'number', min: 0 },
+    { n: 'image', l: 'Product photo', file: true }
+  ], 'Add product', async d => {
     if (!d.name.trim() || !d.brand.trim() || !d.cat.trim() || !d.sku.trim()) return 'Fill in all product details.';
     if (!(+d.price > 0) || d.stock === '' || +d.stock < 0) return 'Enter a valid price and stock quantity.';
     if (db.products.some(p => p.sku.toLowerCase() === d.sku.trim().toLowerCase())) return 'That SKU already exists.';
+    if (!(d.image && d.image.size)) return 'Add a product photo.';
     const pal = [['#dbeafe', '#1d4ed8'], ['#ede4fd', '#6d28d9'], ['#dcf5e6', '#0a7d4f'], ['#fdf0c8', '#b45f06']];
-    db.products.push({ id: Date.now(), sku: d.sku.trim().toUpperCase(), name: d.name.trim(), brand: d.brand.trim(), cat: d.cat.trim(), price: +d.price, stock: Math.floor(+d.stock), upd: Date.now(), c: pal[db.products.length % 4] });
+    const id = Date.now(); let image = '';
+    if (d.image && d.image.size) { try { image = await productPhotoUrl(d.image, id); } catch (e) { return 'Could not add the photo: ' + (e.message || e); } }
+    db.products.push({ id, sku: d.sku.trim().toUpperCase(), name: d.name.trim(), brand: d.brand.trim(), cat: d.cat.trim(), price: +d.price, stock: Math.floor(+d.stock), upd: Date.now(), image, c: pal[db.products.length % 4] });
     log('Product added', d.name.trim()); toast('Product added');
   });
 }
 function productDetail(id) {
   const p = db.products.find(x => x.id === id); if (!p) return;
   const kv = (k, v) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`;
-  panel(esc(p.name), `<p class="muted">${esc(p.sku)}</p>${kv('Brand', esc(p.brand))}${kv('Category', esc(p.cat))}${kv('Price', p.price ? peso(p.price) : 'Not set')}${kv('Stock', p.stock + ' units')}${incoming(id) ? kv('On order', incoming(id) + ' units · ' + etaText(incomingEta(id)).t) : ''}<div class="kv"><span>Status</span>${pill(stat(p), statLabel[stat(p)])}</div>${kv('Updated', ago(p.upd))}`, [
+  panel(esc(p.name), `${p.image ? `<img src="${esc(p.image)}" alt="" style="display:block;width:100%;max-height:200px;object-fit:contain;border-radius:10px;background:#f1f5f9;margin-bottom:10px">` : ''}<p class="muted">${esc(p.sku)}</p>${kv('Brand', esc(p.brand))}${kv('Category', esc(p.cat))}${kv('Price', p.price ? peso(p.price) : 'Not set')}${kv('Stock', p.stock + ' units')}${incoming(id) ? kv('On order', incoming(id) + ' units · ' + etaText(incomingEta(id)).t) : ''}<div class="kv"><span>Status</span>${pill(stat(p), statLabel[stat(p)])}</div>${kv('Updated', ago(p.upd))}`, [
     { l: 'Close' }, { l: 'Adjust stock', fn: () => adjustStock(id) }, ...(me.role === 'admin' ? [{ l: 'Resupply', fn: () => newPO(p.brand, id) }] : []), { l: 'Edit', c: '', fn: () => editProduct(id) },
     { l: 'Delete', c: 'danger', fn: () => confirmBox(`Delete ${esc(p.name)}? This cannot be undone.`, 'Delete product', () => { db.products = db.products.filter(x => x.id !== id); log('Product deleted', p.name); toast('Product deleted'); render(); }) }]);
 }
 function editProduct(id) {
   const p = db.products.find(x => x.id === id);
-  modal('Edit product', [{ n: 'name', l: 'Product name', v: p.name }, { n: 'brand', l: 'Brand', v: p.brand }, { n: 'cat', l: 'Category', v: p.cat }, { n: 'price', l: 'Price (₱)', t: 'number', min: 0, v: p.price }], 'Save changes', d => {
+  modal('Edit product', [{ n: 'name', l: 'Product name', v: p.name }, { n: 'brand', l: 'Brand', v: p.brand }, { n: 'cat', l: 'Category', v: p.cat }, { n: 'price', l: 'Price (₱)', t: 'number', min: 0, v: p.price }, { n: 'image', l: 'Product photo', file: true, v: p.image || '' }], 'Save changes', async d => {
     if (!d.name.trim() || !d.brand.trim() || !d.cat.trim()) return 'Fill in all product details.';
     if (!(+d.price > 0)) return 'Enter a valid price.';
-    Object.assign(p, { name: d.name.trim(), brand: d.brand.trim(), cat: d.cat.trim(), price: +d.price, upd: Date.now() });
+    let image = d.rmimg ? '' : (p.image || '');
+    if (d.image && d.image.size) { try { image = await productPhotoUrl(d.image, p.id); } catch (e) { return 'Could not save the photo: ' + (e.message || e); } }
+    Object.assign(p, { name: d.name.trim(), brand: d.brand.trim(), cat: d.cat.trim(), price: +d.price, image, upd: Date.now() });
     log('Product update', p.name); toast('Product updated');
   });
 }

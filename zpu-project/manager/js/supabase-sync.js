@@ -20,6 +20,13 @@
 
   const sb = lib.createClient(cfg.url, cfg.anonKey, { auth: { storageKey: 'zpu-manager-auth', persistSession: true, autoRefreshToken: true } });
   ZSB.client = sb;
+  // Product photos: upload one picture to the public "product-images" folder and return its web address
+  ZSB.uploadProductImage = async (blob, id) => {
+    const path = id + '-' + Date.now() + '.jpg';
+    const { error } = await sb.storage.from('product-images').upload(path, blob, { contentType: 'image/jpeg', cacheControl: '31536000' });
+    if (error) throw error;
+    return sb.storage.from('product-images').getPublicUrl(path).data.publicUrl;
+  };
   ZSB.onError = () => {};   // app.js replaces these
   ZSB.onInfo = () => {};
   ZSB.onRemote = () => {};
@@ -79,8 +86,8 @@
   const COLS = {
     products: {
       kind: 'list', table: 'products', key: 'id', who: ['admin', 'staff'], order: 'id',
-      from: r => ({ id: N(r.id), sku: r.sku, name: r.name, brand: r.brand, cat: r.cat, price: N(r.price), stock: N(r.stock), upd: N(r.upd), ...(r.c ? { c: r.c } : {}) }),
-      to: p => { const [category, subcategory] = mapCat(p.cat); return { id: p.id, sku: p.sku, name: p.name, brand: p.brand, cat: p.cat, category, subcategory, price: p.price, stock: p.stock, upd: p.upd, c: p.c || null }; }
+      from: r => ({ id: N(r.id), sku: r.sku, name: r.name, brand: r.brand, cat: r.cat, price: N(r.price), stock: N(r.stock), upd: N(r.upd), image: r.image || '', ...(r.c ? { c: r.c } : {}) }),
+      to: p => { const [category, subcategory] = mapCat(p.cat); return { id: p.id, sku: p.sku, name: p.name, brand: p.brand, cat: p.cat, category, subcategory, price: p.price, stock: p.stock, upd: p.upd, image: p.image || null, c: p.c || null }; }
     },
     orders: {
       kind: 'list', table: 'orders', key: 'no', who: ['admin', 'staff'], order: 'no',
