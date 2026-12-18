@@ -109,7 +109,7 @@
       to: a => ({ name: a.name, delta: a.delta, reason: a.reason, by_name: a.by, ts: a.ts })
     },
     logs: {
-      kind: 'append', table: 'audit_logs', who: ['admin', 'staff'], hideUser: 'System/Database',   // changes made directly in the database are not shown on the Audit logs page
+      kind: 'append', table: 'audit_logs', who: ['admin', 'staff'], staffOnly: true,   // Audit logs show system, staff and admin activity only, not customers
       from: r => ({ _id: r.id, user: r.user_name, action: r.action, record: r.record, ts: N(r.ts) }),
       to: l => ({ user_name: l.user, action: l.action, record: l.record, ts: l.ts })
     },
@@ -131,7 +131,11 @@
     const out = [];
     if (c.kind === 'append') {
       let q = sb.from(c.table).select('*');
-      if (c.hideUser) q = q.or('user_name.is.null,user_name.neq."' + c.hideUser + '"');
+      if (c.staffOnly) {   // keep rows made by the system (no user) or by an admin or staff account; leave out customer rows
+        const { data: st } = await sb.from('profiles').select('id').in('role', ['admin', 'staff']);
+        const ids = (st || []).map(r => r.id);
+        q = q.or('user_id.is.null' + (ids.length ? ',user_id.in.(' + ids.join(',') + ')' : ''));
+      }
       const { data, error } = await q.order('ts', { ascending: false }).range(0, 999);
       if (error) throw error; return data || [];
     }
@@ -147,7 +151,7 @@
     const c = COLS[name];
     if (c.kind === 'list') return rows.map(c.from);
     if (c.kind === 'map') { const o = {}; rows.forEach(r => { o[r[c.key]] = c.from(r); }); return o; }
-    if (c.kind === 'append') return rows.filter(r => !c.hideUser || r.user_name !== c.hideUser).map(c.from).sort((a, b) => b.ts - a.ts);
+    if (c.kind === 'append') return rows.map(c.from).sort((a, b) => b.ts - a.ts);
     return c.from(rows[0] || {});
   }
   function rowsOf(name, val) {    // portal structure -> Map(key -> database row)

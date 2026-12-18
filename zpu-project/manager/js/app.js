@@ -461,7 +461,7 @@ const VIEWS = {
     <div class="card"><div class="tools"><h3 class="grow" style="font-weight:500">Administrative activity</h3>
       <select onchange="upd('logAction',this.value)"><option value="">All actions</option>${acts.map(a => `<option ${ui.logAction === a ? 'selected' : ''}>${esc(a)}</option>`).join('')}</select>
       <input type="date" value="${ui.logDate}" onchange="upd('logDate',this.value)"></div>
-    <table class="tbl"><tr><th>User</th><th>Action</th><th>Affected record</th><th>Date and time</th></tr>${list.map(l => `<tr><td><div class="pr"><span class="avatar">${initials(l.user)}</span><b>${esc(l.user)}</b></div></td><td>${pill('Processing', l.action)}</td><td>${esc(l.record)}</td><td class="muted">${when(l.ts)}</td></tr>`).join('') || '<tr><td colspan="4"><div class="empty"><b>No activity recorded</b>Actions taken in the portal will appear here.</div></td></tr>'}</table></div>`;
+    <table class="tbl"><tr><th>User</th><th>Action</th><th>Affected record</th><th>Date and time</th></tr>${list.map(l => `<tr><td><div class="pr"><span class="avatar">${initials(l.user)}</span><b>${esc(l.user)}</b></div></td><td>${pill('Processing', l.action)}</td><td>${esc(auditRecord(l.record))}</td><td class="muted">${when(l.ts)}</td></tr>`).join('') || '<tr><td colspan="4"><div class="empty"><b>No activity recorded</b>Actions taken in the portal will appear here.</div></td></tr>'}</table></div>`;
   },
  
   settings() {
@@ -674,7 +674,26 @@ function downloadCSV(name, rows) {
 const orderRows = list => [['Order', 'Customer', 'Products', 'Payment method', 'Total', 'Status', 'Date'], ...list.map(x => ['ZPU-' + x.no, x.customer, orderProductText(x), x.pay, x.total, x.status, new Date(x.ts).toLocaleString('en-PH')])];
 function exportReport() { if (ui.repTab === 'ret') return downloadCSV('zpu-returns-' + ui.repPeriod + '.csv', returnRows(ui.returns.filter(r => inPeriod(Number(r.requested_ts), ui.repPeriod)))); downloadCSV('zpu-report-' + ui.repPeriod + '.csv', orderRows(db.orders.filter(x => inPeriod(x.ts, ui.repPeriod)))); }
 function exportOrders() { downloadCSV('zpu-orders.csv', orderRows(db.orders)); }
-function exportLogs() { downloadCSV('zpu-audit-logs.csv', [['User', 'Action', 'Affected record', 'Date and time'], ...db.logs.map(l => [l.user, l.action, l.record, new Date(l.ts).toLocaleString('en-PH')])]); }
+// Audit logs are for system, staff and admin activity: show a short summary of the record, never customer names, emails, phones or addresses
+function auditRecord(rec) {
+  let o = rec;
+  if (o === null || o === undefined) return '';
+  if (typeof o === 'string' && /^\s*[{\[]/.test(o)) { try { o = JSON.parse(o); } catch (e) { return 'Record updated'; } }
+  if (typeof o === 'string') return o.replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, '(email hidden)').replace(/(\+?63|0)9\d{9}/g, '(phone hidden)');
+  if (typeof o !== 'object') return String(o);
+  const peso = v => '\u20B1' + Number(v).toLocaleString('en-PH', { minimumFractionDigits: 2 });
+  const join = a => a.filter(x => x !== undefined && x !== null && x !== '').join(' \u00B7 ');
+  if (o.ref && o.items !== undefined) return join(['Order ' + o.ref, o.status, o.total !== undefined ? peso(o.total) : '']);       // customer order
+  if (o.brand && o.items !== undefined && o.no !== undefined) return join(['PO-' + o.no, o.brand, o.status]);                     // purchase order
+  if (o.reason !== undefined && o.qty !== undefined && o.status !== undefined) return join(['Return R-' + o.id, o.status]);       // return (the customer's reason is not shown)
+  if (o.sku) return join(['Product ' + (o.name || o.id), o.sku]);                                                                 // product
+  if (o.delta !== undefined && o.reason !== undefined) return join([o.name, (o.delta > 0 ? '+' : '') + o.delta, o.reason]);        // stock adjustment
+  if (o.unit_cost !== undefined) return join(['Cost record', o.po_no ? 'PO-' + o.po_no : '', o.qty !== undefined ? 'qty ' + o.qty : '']);
+  if (o.amount !== undefined && o.category) return join(['Expense', o.category, peso(o.amount)]);
+  if (o.brand) return 'Supplier ' + o.brand;                                                                                      // supplier
+  return 'Record updated';
+}
+function exportLogs() { downloadCSV('zpu-audit-logs.csv', [['User', 'Action', 'Affected record', 'Date and time'], ...db.logs.map(l => [l.user, l.action, auditRecord(l.record), new Date(l.ts).toLocaleString('en-PH')])]); }
  
 /* ---------- suppliers (brands), purchase orders, arrivals ---------- */
 // Purchase order status is automatic: Ordered -> Out for delivery (when the arrival time is reached) -> Completed (when the stock is received).
