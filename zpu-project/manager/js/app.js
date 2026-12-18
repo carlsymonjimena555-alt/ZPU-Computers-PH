@@ -246,6 +246,7 @@ function localApi(path, b) {
     db.users.push({ name, email, pw, role: 'staff', active: true }); save(); return ok;
   }
   if (!u) return bad('Account not found.');
+  if (path === 'users/edit') { if (!me || me.role !== 'admin') return bad('Only an admin can do this.'); if (u.role !== 'staff') return bad('Only Staff accounts can be edited.'); const nm = (b.name || '').trim(); if (!nm) return bad('Enter the full name.'); u.name = nm; save(); return ok; }
   if (path === 'users/toggle') { if (self) return bad('You cannot disable your own account.'); u.active = u.active === false; save(); return ok; }
   if (path === 'users/password') { if (pw.length < 6) return bad('Password must be at least 6 characters.'); u.pw = pw; save(); return ok; }
   if (path === 'users/delete') { if (self) return bad('You cannot delete your own account.'); db.users = db.users.filter(x => x !== u); save(); return ok; }
@@ -433,7 +434,7 @@ const VIEWS = {
     return head('User & role management', 'Create Staff accounts, reset passwords, and control access.', '<button class="btn" onclick="addUser()">+ Add user</button>') + `
     <div class="card"><div class="ch"><div><h3>Users and assigned roles</h3><small>Portal access profiles</small></div></div>
     <table class="tbl"><tr><th>User</th><th>Email</th><th>Assigned role</th><th>Status</th><th>Actions</th></tr>${US().map(u => `<tr><td><div class="pr"><span class="avatar">${initials(u.name)}</span><b>${esc(u.name)}</b></div></td><td>${esc(u.email)}</td><td><b style="color:var(--teal)">${u.role === 'admin' ? 'Admin' : 'Staff'}</b></td><td>${pill(u.active ? 'Active' : 'Cancelled', u.active ? 'Active' : 'Disabled')}</td>
-      <td>${u.email.toLowerCase() === me.email.toLowerCase() ? '<small>Your account</small>' : `<a class="link" href="#" onclick="toggleUser('${esc(u.email)}');return false">${u.active ? 'Disable' : 'Enable'}</a> &nbsp; <a class="link" href="#" onclick="resetPw('${esc(u.email)}');return false">Reset password</a> &nbsp; <a class="link" style="color:var(--red)" href="#" onclick="deleteUser('${esc(u.email)}');return false">Delete</a>`}</td></tr>`).join('') || '<tr><td colspan="5"><div class="empty">Loading accounts…</div></td></tr>'}</table></div>`;
+      <td>${u.email.toLowerCase() === me.email.toLowerCase() ? '<small>Your account</small>' : `${me.role === 'admin' && u.role === 'staff' ? `<a class="link" href="#" onclick="editUser('${esc(u.email)}');return false">Edit</a> &nbsp; ` : ''}<a class="link" href="#" onclick="toggleUser('${esc(u.email)}');return false">${u.active ? 'Disable' : 'Enable'}</a> &nbsp; <a class="link" href="#" onclick="resetPw('${esc(u.email)}');return false">Reset password</a> &nbsp; <a class="link" style="color:var(--red)" href="#" onclick="deleteUser('${esc(u.email)}');return false">Delete</a>`}</td></tr>`).join('') || '<tr><td colspan="5"><div class="empty">Loading accounts…</div></td></tr>'}</table></div>`;
   },
  
   expenses() {
@@ -636,6 +637,19 @@ function addUser() {
   }, 'New accounts receive Staff access.');
 }
 async function loadUsers() { if (!me || me.role !== 'admin') return; const r = await api('users'); if (r.ok) { ui.users = r.data; render(); } }
+function editUser(email) {
+  const u = US().find(x => x.email.toLowerCase() === String(email).toLowerCase());
+  if (!me || me.role !== 'admin') return toast('Only an admin can edit staff accounts.');
+  if (!u || u.role !== 'staff') return toast('Only Staff accounts can be edited here.');
+  modal('Edit staff user', [{ n: 'name', l: 'Full name', v: u.name }], 'Save changes', async d => {
+    const name = (d.name || '').trim();
+    if (!name) return 'Enter the full name.';
+    if (name === u.name) return 'Nothing was changed.';
+    const r = await api('users/edit', { email: u.email, name });
+    if (!r.ok) return r.data.error || 'Could not update the account.';
+    log('User updated', u.email + ' · name changed'); toast('Staff account updated'); await loadUsers();
+  }, `Email: <b>${esc(u.email)}</b>. The email address cannot be changed here. Use Reset password if they need new sign-in access.`);
+}
 async function toggleUser(email) { const r = await api('users/toggle', { email }); if (!r.ok) return toast(r.data.error || 'Could not update the account'); log('User access changed', email); await loadUsers(); }
 function resetPw(email) {
   modal('Reset password', [{ n: 'password', l: `New password for ${esc(email)}`, t: 'password' }], 'Save password', async d => {

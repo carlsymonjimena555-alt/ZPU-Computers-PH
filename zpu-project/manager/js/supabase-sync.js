@@ -350,6 +350,12 @@
         if (r.error) return fail(r.error.message);
         return good;
       }
+      if (path === 'users/edit') {
+        const name = (b.name || '').trim();
+        if (!name) return fail('Enter the full name.');
+        const r = await sb.rpc('admin_update_staff', { p_email: email, p_name: name });
+        return r.error ? fail(r.error.message) : good;
+      }
       if (path === 'users/toggle') {
         const { data } = await sb.from('profiles').select('active').ilike('email', email).maybeSingle();
         if (!data) return fail('Account not found.');
