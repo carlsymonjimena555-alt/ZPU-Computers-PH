@@ -155,7 +155,7 @@ function go(v, keep) {
   if (v === 'suppliers') { autoAdvancePOs(true); ensureSupplierDefaults(); }
   ui.view = v; ui.page = 0; render(); window.scrollTo(0, 0);
   const m = $('#main'); m.classList.remove('enter'); void m.offsetWidth; m.classList.add('enter'); // replay the short page fade
-  if (v === 'users') loadUsers();
+  if (v === 'users' || v === 'audit') loadUsers();
   if (v === 'orders' || v === 'reports') loadReturns();
   if (v === 'expenses') loadExpenses();
 }
@@ -455,12 +455,28 @@ const VIEWS = {
   },
   audit() {
     const acts = [...new Set(db.logs.map(l => l.action))];
-    const list = db.logs.filter(l => (!ui.logAction || l.action === ui.logAction) && (!ui.logDate || sameDay(l.ts, ui.logDate + 'T00:00:00')));
+    const nm = x => String(x || '').trim().toLowerCase();
+    const roleOf = n => { const u = US().find(x => nm(x.name) === nm(n)); return u ? u.role : (me && nm(me.name) === nm(n) ? me.role : ''); };
+    const roleTxt = r => r === 'admin' ? 'Admin' : r === 'staff' ? 'Staff' : '';
+    // everyone who can sign in to the portal, plus any name that only appears in the logs (for example "System")
+    const people = [...US().map(u => ({ name: u.name, role: u.role })), ...db.logs.map(l => ({ name: l.user, role: roleOf(l.user) }))]
+      .filter((x, i, arr) => x.name && arr.findIndex(y => nm(y.name) === nm(x.name)) === i);
+    const group = r => people.filter(x => x.role === r).sort((a, b) => a.name.localeCompare(b.name));
+    const other = people.filter(x => x.role !== 'admin' && x.role !== 'staff').sort((a, b) => a.name.localeCompare(b.name));
+    const uf = ui.logUser || '';
+    const opt = (v, l) => `<option value="${esc(v)}" ${uf === v ? 'selected' : ''}>${esc(l)}</option>`;
+    const userSel = `<select aria-label="Filter by user" onchange="upd('logUser',this.value)"><option value="">All users</option>${opt('role:admin', 'All admins')}${opt('role:staff', 'All staff')}
+      ${group('admin').length ? `<optgroup label="Admin">${group('admin').map(x => opt('user:' + x.name, x.name)).join('')}</optgroup>` : ''}
+      ${group('staff').length ? `<optgroup label="Staff">${group('staff').map(x => opt('user:' + x.name, x.name)).join('')}</optgroup>` : ''}
+      ${other.length ? `<optgroup label="System and other">${other.map(x => opt('user:' + x.name, x.name)).join('')}</optgroup>` : ''}</select>`;
+    const byUser = l => !uf || (uf.startsWith('role:') ? roleOf(l.user) === uf.slice(5) : nm(l.user) === nm(uf.slice(5)));
+    const list = db.logs.filter(l => byUser(l) && (!ui.logAction || l.action === ui.logAction) && (!ui.logDate || sameDay(l.ts, ui.logDate + 'T00:00:00')));
     return head('Audit logs', 'Trace administrative actions, product changes, inventory adjustments, and account activity.', '<button class="btn ghost" onclick="exportLogs()">Export CSV</button>') + `
     <div class="card"><div class="tools"><h3 class="grow" style="font-weight:500">Administrative activity</h3>
+      ${userSel}
       <select onchange="upd('logAction',this.value)"><option value="">All actions</option>${acts.map(a => `<option ${ui.logAction === a ? 'selected' : ''}>${esc(a)}</option>`).join('')}</select>
       <input type="date" value="${ui.logDate}" onchange="upd('logDate',this.value)"></div>
-    <table class="tbl"><tr><th>User</th><th>Action</th><th>Affected record</th><th>Date and time</th></tr>${list.map(l => `<tr><td><div class="pr"><span class="avatar">${initials(l.user)}</span><b>${esc(l.user)}</b></div></td><td>${pill('Processing', l.action)}</td><td>${esc(auditRecord(l.record))}</td><td class="muted">${when(l.ts)}</td></tr>`).join('') || '<tr><td colspan="4"><div class="empty"><b>No activity recorded</b>Actions taken in the portal will appear here.</div></td></tr>'}</table></div>`;
+    <table class="tbl"><tr><th>User</th><th>Action</th><th>Affected record</th><th>Date and time</th></tr>${list.map(l => `<tr><td><div class="pr"><span class="avatar">${initials(l.user)}</span><div><b>${esc(l.user)}</b>${roleTxt(roleOf(l.user)) ? `<small>${roleTxt(roleOf(l.user))}</small>` : ''}</div></div></td><td>${pill('Processing', l.action)}</td><td>${esc(auditRecord(l.record))}</td><td class="muted">${when(l.ts)}</td></tr>`).join('') || '<tr><td colspan="4"><div class="empty"><b>No activity recorded</b>Nothing matches these filters, or no actions have been taken yet.</div></td></tr>'}</table></div>`;
   },
  
   settings() {
@@ -732,7 +748,7 @@ function auditRecord(rec) {
   if (o.brand) return 'Supplier ' + o.brand;                                                                                      // supplier
   return 'Record updated';
 }
-function exportLogs() { downloadCSV('zpu-audit-logs.csv', [['User', 'Action', 'Affected record', 'Date and time'], ...db.logs.map(l => [l.user, l.action, auditRecord(l.record), new Date(l.ts).toLocaleString('en-PH')])]); }
+function exportLogs() { downloadCSV('zpu-audit-logs.csv', [['User', 'Role', 'Action', 'Affected record', 'Date and time'], ...db.logs.map(l => { const u = US().find(x => String(x.name).trim().toLowerCase() === String(l.user).trim().toLowerCase()); return [l.user, u ? (u.role === 'admin' ? 'Admin' : 'Staff') : '', l.action, auditRecord(l.record), new Date(l.ts).toLocaleString('en-PH')]; })]); }
  
 /* ---------- suppliers (brands), purchase orders, arrivals ---------- */
 // Purchase order status is automatic: Ordered -> Out for delivery (when the arrival time is reached) -> Completed (when the stock is received).
