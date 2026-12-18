@@ -559,7 +559,6 @@ function orderDetail(no) {
     btns.push({ l: 'Out for delivery', c: '', d: pend, t: pend ? 'Process the order first' : 'The order is leaving now', fn: () => advanceOrder(no, 'Out for delivery') });
   }
   btns.push({ l: 'Print receipt', fn: () => printReceipt(no) });
-  if (o.status === 'Out for delivery') btns.push({ l: 'Resend delivery email', c: '', fn: () => sendDeliveryEmail(o) });
   panel('Receipt', receiptHTML(o), btns, 'receipt');
 }
 function printReceipt(no) {
