@@ -168,7 +168,7 @@ function render() {
   $('#main').innerHTML = VIEWS[ui.view]();
   renderBell();
 }
-function upd(k, v, id) { if (['q', 'prodCat', 'prodStat', 'jobTab', 'supBrand', 'supStat', 'poStat', 'retStatus', 'expCat', 'expMonth'].includes(k)) ui.page = 0; ui[k] = v; render(); if (id) { const e = $(id); e.focus(); if (e.setSelectionRange && e.type === 'text') e.setSelectionRange(v.length, v.length); } }
+function upd(k, v, id) { if (/^(inv|prod)[A-Z]/.test(k) || ['q', 'prodCat', 'prodStat', 'jobTab', 'supBrand', 'supStat', 'poStat', 'retStatus', 'expCat', 'expMonth'].includes(k)) ui.page = 0; ui[k] = v; render(); if (id) { const e = $(id); e.focus(); if (e.setSelectionRange && e.type === 'text') e.setSelectionRange(v.length, v.length); } }
  
 /* ---------- modal ---------- */
 const closeModal = () => { $('#modal').hidden = true; };
@@ -268,6 +268,36 @@ const pageOf = list => { ui.page = Math.min(ui.page, Math.max(0, Math.ceil(list.
 /* one heading per brand: keep each brand's products together and show a header row where a new brand starts */
 const brandSort = (view, list) => { const s = ui.sort[view], d = s && s.k === 'brand' ? s.d : 1; return [...list].sort((a, b) => { const x = a.brand.toLowerCase(), y = b.brand.toLowerCase(); return x > y ? d : x < y ? -d : 0; }); };
 const grouped = (list, fn, cols = 6) => { const n = {}; list.forEach(p => n[p.brand] = (n[p.brand] || 0) + 1); let last = null; return pageOf(list).flatMap(p => { const h = p.brand !== last ? [`<tr class="bh"><td colspan="${cols}"><b>${esc(p.brand)}</b><span>${n[p.brand]} product${n[p.brand] > 1 ? 's' : ''}</span></td></tr>`] : []; last = p.brand; return [...h, fn(p)]; }); };
+/* shared filters for Inventory and Products: category, brand, price, last updated (+ sort on Inventory) */
+const PRICE_BANDS = [['', 'Any price'], ['u2', 'Under ₱2,000'], ['2-5', '₱2,000 – ₱5,000'], ['5-10', '₱5,000 – ₱10,000'], ['10p', '₱10,000 and up'], ['none', 'No price set']];
+const UPD_BANDS = [['', 'Updated any time'], ['7', 'Last 7 days'], ['30', 'Last 30 days'], ['old', 'Older than 30 days']];
+const INV_SORTS = [['', 'Sort: Brand A–Z'], ['stockAsc', 'Stock: low to high'], ['stockDesc', 'Stock: high to low'], ['priceAsc', 'Price: low to high'], ['priceDesc', 'Price: high to low'], ['updDesc', 'Recently updated']];
+function pfilter(pre, o = {}) {
+  const g = s => ui[pre + s] || '', DAY = 864e5, now = Date.now();
+  const inCat = p => !g('Cat') || p.cat === g('Cat');
+  const cats = [...new Set(db.products.map(p => p.cat))].sort((a, b) => a.localeCompare(b));
+  const brands = [...new Set(db.products.filter(inCat).map(p => p.brand))].sort((a, b) => a.localeCompare(b));
+  const brand = brands.includes(g('Brand')) ? g('Brand') : ''; // a brand from another category is ignored
+  const price = g('Price'), upd = g('Upd');
+  const priceOk = p => !price || (price === 'none' ? !p.price : price === 'u2' ? p.price > 0 && p.price < 2000 : price === '2-5' ? p.price >= 2000 && p.price < 5000 : price === '5-10' ? p.price >= 5000 && p.price < 10000 : p.price >= 10000);
+  const updOk = p => !upd || (upd === 'old' ? now - (p.upd || 0) > 30 * DAY : now - (p.upd || 0) <= Number(upd) * DAY);
+  const test = p => inCat(p) && (!brand || p.brand === brand) && priceOk(p) && updOk(p);
+  const sel = (k, cur, opts, label) => `<select aria-label="${label}" onchange="upd('${pre}${k}',this.value)">${opts.map(a => `<option value="${esc(a[0])}" ${cur === a[0] ? 'selected' : ''}>${esc(a[1])}</option>`).join('')}</select>`;
+  const active = [!o.noCat && g('Cat'), brand, price, upd, o.sort && g('Sort'), o.stat && ui.prodStat].filter(Boolean).length;
+  const bar = `<div class="tools fbar">
+    ${o.noCat ? '' : sel('Cat', g('Cat'), [['', 'All categories'], ...cats.map(c => [c, c])], 'Category')}
+    ${sel('Brand', brand, [['', 'All brands'], ...brands.map(b => [b, b])], 'Brand')}
+    ${sel('Price', price, PRICE_BANDS, 'Price range')}
+    ${sel('Upd', upd, UPD_BANDS, 'Last updated')}
+    ${o.sort ? sel('Sort', g('Sort'), INV_SORTS, 'Sort') : ''}
+    ${active ? `<button type="button" class="btn ghost" style="height:40px;padding:0 14px" onclick="clearFilters('${pre}')">Clear filters (${active})</button>` : ''}</div>`;
+  return { test, bar, active };
+}
+function clearFilters(pre) { ['Cat', 'Brand', 'Price', 'Upd', 'Sort'].forEach(k => ui[pre + k] = ''); if (pre === 'prod') ui.prodStat = ''; ui.page = 0; render(); }
+const invOrder = list => {
+  const by = { stockAsc: (a, b) => a.stock - b.stock, stockDesc: (a, b) => b.stock - a.stock, priceAsc: (a, b) => (a.price || 1e12) - (b.price || 1e12), priceDesc: (a, b) => (b.price || 0) - (a.price || 0), updDesc: (a, b) => (b.upd || 0) - (a.upd || 0) }[ui.invSort];
+  return by ? [...list].sort(by) : brandSort('inv', list);
+};
 const pager = n => { if (n <= PAGE) return ''; const a = ui.page * PAGE, last = Math.ceil(n / PAGE) - 1;
   return `<div class="row"><small>Showing ${a + 1}–${Math.min(a + PAGE, n)} of ${n}</small><div class="acts"><button class="btn ghost" ${ui.page ? '' : 'disabled'} onclick="setPage(${ui.page - 1})">Previous</button><button class="btn ghost" ${ui.page < last ? '' : 'disabled'} onclick="setPage(${ui.page + 1})">Next</button></div></div>`; };
 function setPage(p) { ui.page = p; render(); }
@@ -346,26 +376,25 @@ const VIEWS = {
   },
  
   products() {
-    const q = ui.q.toLowerCase(), cats = [...new Set(db.products.map(p => p.cat))];
-    const list = brandSort('products', sorter('products', db.products.filter(p => (!q || pmatch(p, q)) && (!ui.prodCat || p.cat === ui.prodCat) && (!ui.prodStat || (ui.prodStat === 'unpriced' ? !p.price : stat(p) === ui.prodStat)))));
+    const q = ui.q.toLowerCase(), cats = [...new Set(db.products.map(p => p.cat))], F = pfilter('prod', { noCat: true, stat: true });
+    const list = brandSort('products', sorter('products', db.products.filter(p => (!q || pmatch(p, q)) && F.test(p) && (!ui.prodCat || p.cat === ui.prodCat) && (!ui.prodStat || (ui.prodStat === 'unpriced' ? !p.price : stat(p) === ui.prodStat)))));
     return head('Products', 'Manage the store catalog, pricing, and availability. Select a product for details.',
       '<button class="btn" onclick="addProduct()">+ Add product</button>') + `
     <div class="card"><div class="tools"><input class="grow" id="pq" type="text" placeholder="Search name, SKU, brand, or category" value="${esc(ui.q)}" oninput="upd('q',this.value,'#pq')">
       <select onchange="upd('prodCat',this.value)"><option value="">All categories</option>${cats.map(c => `<option ${ui.prodCat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
-      <select onchange="upd('prodStat',this.value)">${[['', 'All statuses'], ['in', 'In stock'], ['low', 'Low stock'], ['out', 'Out of stock'], ['unpriced', 'No price set']].map(a => `<option value="${a[0]}" ${ui.prodStat === a[0] ? 'selected' : ''}>${a[1]}</option>`).join('')}</select></div>
+      <select onchange="upd('prodStat',this.value)">${[['', 'All statuses'], ['in', 'In stock'], ['low', 'Low stock'], ['out', 'Out of stock'], ['unpriced', 'No price set']].map(a => `<option value="${a[0]}" ${ui.prodStat === a[0] ? 'selected' : ''}>${a[1]}</option>`).join('')}</select></div>${F.bar}
     <table class="tbl"><tr>${sth('products', 'name', 'Product')}${sth('products', 'brand', 'Brand / Category')}${sth('products', 'price', 'Price')}${sth('products', 'stock', 'Stock')}<th>Status</th>${sth('products', 'upd', 'Updated')}</tr>
     ${grouped(list, p => `<tr class="click" onclick="productDetail(${p.id})"><td><div class="pr">${thumb(p)}<div><b>${esc(p.name)}</b><small>${p.sku}</small></div></div></td><td>${esc(p.brand)}<small>${esc(p.cat)}</small></td><td>${p.price ? `<b>${peso(p.price)}</b>` : '<span class="muted">Set price</span>'}</td><td>${p.stock} units</td><td>${pill(stat(p), statLabel[stat(p)])}</td><td class="muted">${ago(p.upd)}</td></tr>`).join('') || '<tr><td colspan="6"><div class="empty"><b>No products found</b>Try a different search or filter.</div></td></tr>'}</table>${pager(list.length)}</div>`;
   },
  
   inventory() {
-    const q = ui.q.toLowerCase(), t = ui.invTab;
+    const q = ui.q.toLowerCase(), t = ui.invTab, F = pfilter('inv', { sort: true });
     const tabs = [['all', 'All inventory'], ['in', 'In stock'], ['low', 'Low stock'], ['out', 'Out of stock']];
-    let body;
-    {
-      const list = brandSort('inv', db.products.filter(p => (t === 'all' || stat(p) === t) && (!q || pmatch(p, q))));
-      body = `<div class="tools"><input class="grow" id="iq" type="text" placeholder="Search product, SKU, brand, or category" value="${esc(ui.q)}" oninput="upd('q',this.value,'#iq')"><span class="muted">Showing ${list.length} products</span></div>
-      <table class="tbl"><tr><th>Product</th><th>Brand / Category</th><th>Price</th><th>Stock</th><th>Status</th><th>Updated</th></tr>${grouped(list, p => `<tr class="click" onclick="adjustStock(${p.id})"><td><div class="pr">${thumb(p)}<div><b>${esc(p.name)}</b><small>${p.sku}</small></div></div></td><td>${esc(p.brand)}<small>${esc(p.cat)}</small></td><td>${p.price ? `<b>${peso(p.price)}</b>` : '<span class="muted">Not set</span>'}</td><td>${p.stock} units</td><td>${pill(stat(p), statLabel[stat(p)])}</td><td class="muted">${ago(p.upd)}</td></tr>`).join('') || '<tr><td colspan="6"><div class="empty"><b>No products in this view</b></div></td></tr>'}</table>${pager(list.length)}`;
-    }
+    const list = invOrder(db.products.filter(p => (t === 'all' || stat(p) === t) && (!q || pmatch(p, q)) && F.test(p)));
+    const row = p => `<tr class="click" onclick="adjustStock(${p.id})"><td><div class="pr">${thumb(p)}<div><b>${esc(p.name)}</b><small>${p.sku}</small></div></div></td><td>${esc(p.brand)}<small>${esc(p.cat)}</small></td><td>${p.price ? `<b>${peso(p.price)}</b>` : '<span class="muted">Not set</span>'}</td><td>${p.stock} units</td><td>${pill(stat(p), statLabel[stat(p)])}</td><td class="muted">${ago(p.upd)}</td></tr>`;
+    const rows = ui.invSort ? pageOf(list).map(row) : grouped(list, row); // a custom sort is one flat list; the default groups by brand
+    const body = `<div class="tools"><input class="grow" id="iq" type="text" placeholder="Search product, SKU, brand, or category" value="${esc(ui.q)}" oninput="upd('q',this.value,'#iq')"><span class="muted">Showing ${list.length} products</span></div>${F.bar}
+      <table class="tbl"><tr><th>Product</th><th>Brand / Category</th><th>Price</th><th>Stock</th><th>Status</th><th>Updated</th></tr>${rows.join('') || '<tr><td colspan="6"><div class="empty"><b>No products in this view</b>Try a different search or clear the filters.</div></td></tr>'}</table>${pager(list.length)}`;
     return head('Inventory', 'Monitor stock levels and trace inventory changes.', '<button class="btn" onclick="adjustStock()">+ Adjust stock</button>') +
       `<div class="tabs">${tabs.map(a => `<button class="${t === a[0] ? 'on' : ''}" onclick="upd('invTab','${a[0]}')">${a[1]}</button>`).join('')}</div><div class="card">${body}</div>`;
   },

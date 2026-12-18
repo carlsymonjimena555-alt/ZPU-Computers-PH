@@ -205,3 +205,4 @@ button:disabled{opacity:.45;cursor:default;pointer-events:none}
 .tabs button.on .cnt{background:var(--tealbg);color:var(--teal)}
 .tabs button .cnt.hot{background:var(--amberbg);color:var(--amber)}
 .card>.row:first-child{border-top:0}
+.tools.fbar{padding-top:0;flex-wrap:wrap}.tools.fbar select{min-width:150px;max-width:210px}
