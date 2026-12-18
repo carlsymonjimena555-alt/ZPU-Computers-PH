@@ -201,3 +201,7 @@ button:disabled{opacity:.45;cursor:default;pointer-events:none}
 .po-lines .sp{text-align:right;font-size:10px}
 .po-lines tr.warn input.cost{border-color:var(--red);background:var(--redbg)}
 .po-lines tr.warn .sp{color:var(--red)}
+.tabs button .cnt{margin-left:8px;min-width:20px;height:20px;padding:0 6px;border-radius:99px;display:inline-grid;place-items:center;font-size:11px;font-weight:700;background:var(--bg);color:var(--mut)}
+.tabs button.on .cnt{background:var(--tealbg);color:var(--teal)}
+.tabs button .cnt.hot{background:var(--amberbg);color:var(--amber)}
+.card>.row:first-child{border-top:0}
