@@ -863,7 +863,7 @@ function brandDetail(b) {
   const i = supInfo(b), s = brandStats(b), kv = (k, v) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`;
   const pos = db.pos.filter(o => o.brand === b).sort((x, y) => y.ts - x.ts).slice(0, 4);
   panel(esc(b), `<p class="muted">Supplier brand · ${s.ps.length} products in ${s.cats.length} categor${s.cats.length === 1 ? 'y' : 'ies'}</p>
-    ${kv('Brand manager', nset(i.contact))}${kv('Phone', nset(i.phone))}${kv('Email', nset(i.email))}${kv('Location', nset(i.address))}${kv('Payment terms', nset(i.terms))}${kv('Standard lead time', i.leadDays ? i.leadDays + ' days' : nset(''))}${kv('Average actual delivery', s.avg ? s.avg.toFixed(1) + ' days' : 'No deliveries yet')}${i.notes ? kv('Notes', esc(i.notes)) : ''}
+    ${kv('Brand manager', nset(i.contact))}${kv('Phone', nset(i.phone))}${kv('Email', nset(i.email))}${kv('Location', nset(i.address))}${kv('Payment terms', nset(i.terms))}${i.notes ? kv('Notes', esc(i.notes)) : ''}
     <p class="sec">Stock health</p>${kv('Out of stock', s.out + ' products')}${kv('Low stock', s.low + ' products')}
     <p class="sec">Categories</p><p class="muted">${s.cats.map(esc).join(' · ')}</p>
     <p class="sec">Recent transactions</p>${pos.map(o => `<div class="kv"><span>PO-${o.no} · ${when(o.ts)}</span>${pill(poCls[poS(o)], poS(o))}</div>`).join('') || '<p class="muted">No transactions yet.</p>'}`,
