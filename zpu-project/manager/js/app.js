@@ -458,17 +458,15 @@ const VIEWS = {
     const nm = x => String(x || '').trim().toLowerCase();
     const roleOf = n => { const u = US().find(x => nm(x.name) === nm(n)); return u ? u.role : (me && nm(me.name) === nm(n) ? me.role : ''); };
     const roleTxt = r => r === 'admin' ? 'Admin' : r === 'staff' ? 'Staff' : '';
-    // everyone who can sign in to the portal, plus any name that only appears in the logs (for example "System")
-    const people = [...US().map(u => ({ name: u.name, role: u.role })), ...db.logs.map(l => ({ name: l.user, role: roleOf(l.user) }))]
-      .filter((x, i, arr) => x.name && arr.findIndex(y => nm(y.name) === nm(x.name)) === i);
+    // only people who can sign in to the portal (admins and staff)
+    const people = US().map(u => ({ name: u.name, role: u.role })).filter((x, i, arr) => x.name && arr.findIndex(y => nm(y.name) === nm(x.name)) === i);
     const group = r => people.filter(x => x.role === r).sort((a, b) => a.name.localeCompare(b.name));
-    const other = people.filter(x => x.role !== 'admin' && x.role !== 'staff').sort((a, b) => a.name.localeCompare(b.name));
     const uf = ui.logUser || '';
     const opt = (v, l) => `<option value="${esc(v)}" ${uf === v ? 'selected' : ''}>${esc(l)}</option>`;
     const userSel = `<select aria-label="Filter by user" onchange="upd('logUser',this.value)"><option value="">All users</option>${opt('role:admin', 'All admins')}${opt('role:staff', 'All staff')}
       ${group('admin').length ? `<optgroup label="Admin">${group('admin').map(x => opt('user:' + x.name, x.name)).join('')}</optgroup>` : ''}
       ${group('staff').length ? `<optgroup label="Staff">${group('staff').map(x => opt('user:' + x.name, x.name)).join('')}</optgroup>` : ''}
-      ${other.length ? `<optgroup label="System and other">${other.map(x => opt('user:' + x.name, x.name)).join('')}</optgroup>` : ''}</select>`;
+</select>`;
     const byUser = l => !uf || (uf.startsWith('role:') ? roleOf(l.user) === uf.slice(5) : nm(l.user) === nm(uf.slice(5)));
     const list = db.logs.filter(l => byUser(l) && (!ui.logAction || l.action === ui.logAction) && (!ui.logDate || sameDay(l.ts, ui.logDate + 'T00:00:00')));
     return head('Audit logs', 'Trace administrative actions, product changes, inventory adjustments, and account activity.', '<button class="btn ghost" onclick="exportLogs()">Export CSV</button>') + `
