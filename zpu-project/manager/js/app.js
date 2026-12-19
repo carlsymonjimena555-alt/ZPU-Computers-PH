@@ -484,7 +484,6 @@ const VIEWS = {
     return head('System settings', 'Configure permissions, thresholds, and notifications.') + `
     <div class="set"><div class="card"><div class="ch"><div><h3>Inventory alerts</h3><small>Configure thresholds and notifications</small></div></div><div class="pad">
       <div class="row"><div><b>Default low-stock threshold</b><small>Flag products at or below this quantity</small></div><input id="s_th" type="number" min="0" value="${s.threshold}" style="width:90px;height:40px;border:1px solid var(--line);border-radius:8px;padding:0 10px"></div>
-      <div class="row"><div><b>Email stock alerts</b><small>Send an email when stock runs low</small></div><input id="s_em" type="checkbox" ${s.emailAlerts ? 'checked' : ''}></div>
       <div class="row"><div><b>Order status alerts</b><small>Notify administrators about order activity</small></div><input id="s_or" type="checkbox" ${s.orderAlerts ? 'checked' : ''}></div></div></div>
     <div class="card"><div class="ch"><div><h3>Access and roles</h3><small>Role enforcement by portal</small></div></div><div class="pad">
       <div class="row"><div><b>Admin</b><small>Dashboard through Settings</small></div>${pill('Active', 'Full access')}</div>
@@ -683,7 +682,7 @@ function deleteUser(email) {
 function saveSettings() {
   const t = parseInt($('#s_th').value, 10);
   if (isNaN(t) || t < 0) return toast('Enter a valid threshold');
-  db.settings = { threshold: t, emailAlerts: $('#s_em').checked, orderAlerts: $('#s_or').checked };
+  db.settings = { threshold: t, emailAlerts: db.settings.emailAlerts, orderAlerts: $('#s_or').checked };
   log('Settings update', 'Low-stock threshold'); toast('Settings saved'); render();
 }
 function csvParse(t) {
