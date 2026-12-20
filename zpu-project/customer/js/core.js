@@ -1218,7 +1218,7 @@ function sbConfirmPayment(d) {
   return new Promise(resolve => {
     const name = d.payment, isW = PAY_WALLETS.includes(name), isC = PAY_CARDS.includes(name), total = cartTotal(), known = !!sbWallet;
     let cbank = PAY_CARD_BANKS.includes(d.cardBank) ? d.cardBank : PAY_CARD_BANKS[0];
-    const enough = !known || (isW ? sbWallet.gcash : isC ? (name === "Credit Card" ? sbWallet.credit : sbWallet.debit) : sbWallet.bank) >= total;
+    const enough = true;   // practice payments: every account has unlimited funds in every payment option
     const phoneDigits = String(d.phone || "").replace(/\D/g, "");
     let pin = "";
     let acct = isW ? ((sbProfile && sbProfile.mobile) || phoneDigits) : "";
