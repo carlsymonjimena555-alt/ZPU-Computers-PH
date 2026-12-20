@@ -67,7 +67,8 @@ const NAV = [
 ];
 const allowed = v => NAV.some(n => n[0] === v && n[3].includes(me.role));
  
-const stat = p => p.stock <= 0 ? 'out' : p.stock <= db.settings.threshold ? 'low' : 'in';
+const CUSTOM_SKU = 'ZPU-CUSTOM-BUILD'; // placeholder product for OmniSpace: not a real stocked item
+const stat = p => p.sku === CUSTOM_SKU ? 'in' : p.stock <= 0 ? 'out' : p.stock <= db.settings.threshold ? 'low' : 'in';
 const statLabel = { in: 'In stock', low: 'Low stock', out: 'Out of stock' };
 const pill = (cls, txt) => `<span class="pill p-${String(cls).replace(/ /g, '-')}">${esc(txt)}</span>`;
 document.head.insertAdjacentHTML('beforeend', '<style>.p-Out-for-delivery{background:var(--bluebg);color:var(--blue)}</style>');
@@ -807,7 +808,7 @@ if (!db.infoSeeded && db.products.length) { brandList().forEach(b => { const i =
 const nset = x => x ? esc(x) : '<span class="muted">Not set</span>';
 const adminOnly = () => me.role === 'admin' || (toast('Only the admin can do this'), false);
 function brandStats(b) {
-  const ps = db.products.filter(p => p.brand === b), os = db.pos.filter(o => o.brand === b), rec = os.filter(o => poS(o) === 'Completed' && o.receivedTs);
+  const ps = db.products.filter(p => p.brand === b && p.sku !== CUSTOM_SKU), os = db.pos.filter(o => o.brand === b), rec = os.filter(o => poS(o) === 'Completed' && o.receivedTs);
   return { ps, need: ps.filter(p => stat(p) !== 'in'), out: ps.filter(p => stat(p) === 'out').length, low: ps.filter(p => stat(p) === 'low').length, open: os.filter(o => poOpen(o)), cats: [...new Set(ps.map(p => p.cat))], avg: rec.length ? rec.reduce((s, o) => s + (o.receivedTs - o.ts) / DAY, 0) / rec.length : 0 };
 }
 const suggest = p => Math.max(0, Math.max(db.settings.threshold * 4, 10) - p.stock - incoming(p.id));
@@ -825,7 +826,7 @@ VIEWS.suppliers = function () {
     body = `<div class="tools"><input class="grow" id="sq" type="text" placeholder="Search supplier brand or manager" value="${esc(ui.q)}" oninput="upd('q',this.value,'#sq')"><span class="muted">${list.length} brands</span></div>
     <table class="tbl"><tr><th>Brand</th><th>Brand manager</th><th>Payment options</th><th>Products</th><th>Resupply</th><th>On order</th></tr>${pageOf(list).map(b => { const s = brandStats(b), i = supInfo(b); return `<tr class="click" onclick="brandDetail(${bj(b)})"><td><div class="pr"><span class="th" style="background:#e6f6f8;color:#0899b0">${esc(b.slice(0, 3))}</span><div><b>${esc(b)}</b><small>${s.cats.length} categor${s.cats.length === 1 ? 'y' : 'ies'} · ${esc(i.address)}</small></div></div></td><td>${i.contact ? esc(i.contact) : '<span class="muted">No manager set</span>'}<small>${esc(i.phone || i.email || '')}</small></td><td>${i.terms ? esc(i.terms) : '<span class="muted">Not set</span>'}</td><td>${s.ps.length}</td><td>${s.need.length ? pill(s.out ? 'out' : 'low', s.need.length + (s.need.length === 1 ? ' item' : ' items')) : pill('in', 'Stocked')}</td><td>${s.open.length ? `${s.open.length} order${s.open.length > 1 ? 's' : ''}<small>${etaText(Math.min(...s.open.map(o => o.eta))).t}</small>` : '<span class="muted">None</span>'}</td></tr>`; }).join('') || '<tr><td colspan="6"><div class="empty"><b>No brands found</b>Try a different search.</div></td></tr>'}</table>${pager(list.length)}`;
   } else if (t === 'resupply') {
-    const list = db.products.filter(p => (ui.supStat === 'all' || (ui.supStat === 'out' ? stat(p) === 'out' : stat(p) !== 'in')) && (!q || pmatch(p, q))).sort((a, b) => a.stock - b.stock);
+    const list = db.products.filter(p => p.sku !== CUSTOM_SKU && (ui.supStat === 'all' || (ui.supStat === 'out' ? stat(p) === 'out' : stat(p) !== 'in')) && (!q || pmatch(p, q))).sort((a, b) => a.stock - b.stock);
     body = `    <div class="tools"><input class="grow" id="rq" type="text" placeholder="Search products to resupply (name, SKU, brand, category)" value="${esc(ui.q)}" oninput="upd('q',this.value,'#rq')">
       <select onchange="upd('supStat',this.value)">${[['need', 'Low and out of stock'], ['out', 'Out of stock only'], ['all', 'All products']].map(a => `<option value="${a[0]}" ${ui.supStat === a[0] ? 'selected' : ''}>${a[1]}</option>`).join('')}</select></div>
     <table class="tbl"><tr><th>Product</th><th>Brand</th><th>Stock</th><th>Status</th><th>On order / arrival</th><th></th></tr>${pageOf(list).map(p => { const inc = incoming(p.id); return `<tr class="click" onclick="newPO(null,${p.id})"><td><div class="pr">${thumb(p)}<div><b>${esc(p.name)}</b><small>${p.sku}</small></div></div></td><td>${esc(p.brand)}<small>${esc(p.cat)}</small></td><td>${p.stock} units</td><td>${pill(stat(p), statLabel[stat(p)])}</td><td>${inc ? `<b>${inc} units</b><small>${dt(incomingEta(p.id))}</small>` : '<span class="muted">Nothing ordered</span>'}</td><td><button class="btn ghost" style="height:34px;padding:0 14px" onclick="event.stopPropagation();newPO(null,${p.id})">Order</button></td></tr>`; }).join('') || '<tr><td colspan="6"><div class="empty"><b>No products found</b>Nothing matches this search or filter.</div></td></tr>'}</table>${pager(list.length)}`;
@@ -880,7 +881,7 @@ function newPO(brand, pid) {
   const brands = brandList(); if (!brands.length) return toast('Add products first');
   const sel = pid && db.products.find(x => x.id === pid); if (sel) brand = sel.brand;
   brand = brand || ui.supBrand || brands[0];
-  const m = $('#modal'), i = supInfo(brand), ps = db.products.filter(p => p.brand === brand).sort((a, b) => a.stock - b.stock);
+  const m = $('#modal'), i = supInfo(brand), ps = db.products.filter(p => p.brand === brand && p.sku !== CUSTOM_SKU).sort((a, b) => a.stock - b.stock);
   const need = ps.filter(p => stat(p) !== 'in').length;
   m.innerHTML = `<form class="mbox f xl" autocomplete="off"><h3>Request resupply</h3><p class="muted">Enter quantities for what you want to order. Unit costs are locked at 70% of the shop price.</p>
     <div class="po-top">
