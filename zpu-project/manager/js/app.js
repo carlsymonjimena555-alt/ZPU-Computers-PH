@@ -415,7 +415,7 @@ const VIEWS = {
       (!q || [e.category, e.description, e.supplier_brand, e.reference].some(v => String(v || '').toLowerCase().includes(q)))));
     const total = list.reduce((s, e) => s + Number(e.amount), 0), vat = list.reduce((s, e) => s + Number(e.vat_amount), 0);
     const rows = pageOf(list);
-    return head('Inventory purchase', 'Record business costs. Stock you receive from suppliers is added here automatically.', '<button class="btn ghost" onclick="exportExpenses()">Export CSV</button><button class="btn" onclick="addExpense()">+ Add expense</button>') + `
+    return head('Inventory purchase', 'Record business costs. Stock you receive from suppliers is added here automatically.', '<button class="btn ghost" onclick="exportExpenses()">Export CSV</button>') + `
     <div class="card"><div class="pad"><div class="row"><div><b>Total expenses</b><small>${list.length} record${list.length === 1 ? '' : 's'} shown</small></div><div><b>${peso(total)}</b></div></div>
       <div class="row"><div><b>VAT included</b><small>Input VAT on the records shown</small></div><div><b>${peso(vat)}</b></div></div></div></div>
     <div class="card" style="margin-top:16px"><div class="tools"><input class="grow" id="eq" type="text" placeholder="Search category, description, supplier or reference" value="${esc(ui.q)}" oninput="upd('q',this.value,'#eq')">
