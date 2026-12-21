@@ -350,17 +350,21 @@
         if (r.error) return fail(r.error.message);
         return good;
       }
-      if (path === 'users/edit') {
-        const name = (b.name || '').trim();
-        if (!name) return fail('Enter the full name.');
-        const r = await sb.rpc('admin_update_staff', { p_email: email, p_name: name });
-        return r.error ? fail(r.error.message) : good;
-      }
       if (path === 'users/toggle') {
         const { data } = await sb.from('profiles').select('active').ilike('email', email).maybeSingle();
         if (!data) return fail('Account not found.');
         const r = await sb.rpc('admin_set_active', { p_email: email, p_active: !data.active });
         return r.error ? fail(r.error.message) : good;
+      }
+      if (path === 'users/update') {
+        const name = (b.name || '').trim();
+        if (!name) return fail('Enter a name.');
+        const { data } = await sb.from('profiles').select('role,active').ilike('email', email).maybeSingle();
+        if (!data) return fail('Account not found.');
+        const r = await sb.rpc('admin_set_role', { p_email: email, p_role: data.role, p_name: name });
+        if (r.error) return fail(r.error.message);
+        if (!data.active) { const r2 = await sb.rpc('admin_set_active', { p_email: email, p_active: false }); if (r2.error) return fail(r2.error.message); }  // keep a disabled account disabled
+        return good;
       }
       if (path === 'users/password') {
         const r = await sb.auth.resetPasswordForEmail(email);

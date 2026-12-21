@@ -247,6 +247,7 @@ function localApi(path, b) {
   }
   if (!u) return bad('Account not found.');
   if (path === 'users/toggle') { if (self) return bad('You cannot disable your own account.'); u.active = u.active === false; save(); return ok; }
+  if (path === 'users/update') { const name = (b.name || '').trim(); if (!name) return bad('Enter a name.'); u.name = name; save(); return ok; }
   if (path === 'users/password') { if (pw.length < 6) return bad('Password must be at least 6 characters.'); u.pw = pw; save(); return ok; }
   if (path === 'users/delete') { if (self) return bad('You cannot delete your own account.'); db.users = db.users.filter(x => x !== u); save(); return ok; }
   return bad('Unknown action.');
@@ -406,7 +407,7 @@ const VIEWS = {
     return head('User & role management', 'Create Staff accounts, reset passwords, and control access.', '<button class="btn" onclick="addUser()">+ Add user</button>') + `
     <div class="card"><div class="ch"><div><h3>Users and assigned roles</h3><small>Portal access profiles</small></div></div>
     <table class="tbl"><tr><th>User</th><th>Email</th><th>Assigned role</th><th>Status</th><th>Actions</th></tr>${US().map(u => `<tr><td><div class="pr"><span class="avatar">${initials(u.name)}</span><b>${esc(u.name)}</b></div></td><td>${esc(u.email)}</td><td><b style="color:var(--teal)">${u.role === 'admin' ? 'Admin' : 'Staff'}</b></td><td>${pill(u.active ? 'Active' : 'Cancelled', u.active ? 'Active' : 'Disabled')}</td>
-      <td>${u.email.toLowerCase() === me.email.toLowerCase() ? '<small>Your account</small>' : `<a class="link" href="#" onclick="toggleUser('${esc(u.email)}');return false">${u.active ? 'Disable' : 'Enable'}</a> &nbsp; <a class="link" href="#" onclick="resetPw('${esc(u.email)}');return false">Reset password</a> &nbsp; <a class="link" style="color:var(--red)" href="#" onclick="deleteUser('${esc(u.email)}');return false">Delete</a>`}</td></tr>`).join('') || '<tr><td colspan="5"><div class="empty">Loading accounts…</div></td></tr>'}</table></div>`;
+      <td>${u.email.toLowerCase() === me.email.toLowerCase() ? '<small>Your account</small>' : `<a class="link" href="#" onclick="editUser('${esc(u.email)}');return false">Edit</a> &nbsp; <a class="link" href="#" onclick="toggleUser('${esc(u.email)}');return false">${u.active ? 'Disable' : 'Enable'}</a> &nbsp; <a class="link" href="#" onclick="resetPw('${esc(u.email)}');return false">Reset password</a> &nbsp; <a class="link" style="color:var(--red)" href="#" onclick="deleteUser('${esc(u.email)}');return false">Delete</a>`}</td></tr>`).join('') || '<tr><td colspan="5"><div class="empty">Loading accounts…</div></td></tr>'}</table></div>`;
   },
  
   expenses() {
@@ -438,7 +439,6 @@ const VIEWS = {
     return head('System settings', 'Configure permissions, thresholds, and notifications.') + `
     <div class="set"><div class="card"><div class="ch"><div><h3>Inventory alerts</h3><small>Configure thresholds and notifications</small></div></div><div class="pad">
       <div class="row"><div><b>Default low-stock threshold</b><small>Flag products at or below this quantity</small></div><input id="s_th" type="number" min="0" value="${s.threshold}" style="width:90px;height:40px;border:1px solid var(--line);border-radius:8px;padding:0 10px"></div>
-      <div class="row"><div><b>Email stock alerts</b><small>Send an email when stock runs low</small></div><input id="s_em" type="checkbox" ${s.emailAlerts ? 'checked' : ''}></div>
       <div class="row"><div><b>Order status alerts</b><small>Notify administrators about order activity</small></div><input id="s_or" type="checkbox" ${s.orderAlerts ? 'checked' : ''}></div></div></div>
     <div class="card"><div class="ch"><div><h3>Access and roles</h3><small>Role enforcement by portal</small></div></div><div class="pad">
       <div class="row"><div><b>Admin</b><small>Dashboard through Settings</small></div>${pill('Active', 'Full access')}</div>
@@ -606,6 +606,15 @@ function addUser() {
     log('User created', d.name.trim()); toast('Staff account created'); await loadUsers();
   }, 'New accounts receive Staff access.');
 }
+function editUser(email) {
+  const u = US().find(x => x.email.toLowerCase() === email.toLowerCase());
+  if (!u) return toast('Account not found');
+  modal('Edit user', [{ n: 'name', l: 'Full name', v: u.name }], 'Save changes', async d => {
+    const r = await api('users/update', { email, name: d.name });
+    if (!r.ok) return r.data.error || 'Could not update the account.';
+    log('User edited', email); toast('User updated'); await loadUsers();
+  }, esc(email));
+}
 async function loadUsers() { if (!me || me.role !== 'admin') return; const r = await api('users'); if (r.ok) { ui.users = r.data; render(); } }
 async function toggleUser(email) { const r = await api('users/toggle', { email }); if (!r.ok) return toast(r.data.error || 'Could not update the account'); log('User access changed', email); await loadUsers(); }
 function resetPw(email) {
@@ -624,7 +633,7 @@ function deleteUser(email) {
 function saveSettings() {
   const t = parseInt($('#s_th').value, 10);
   if (isNaN(t) || t < 0) return toast('Enter a valid threshold');
-  db.settings = { threshold: t, emailAlerts: $('#s_em').checked, orderAlerts: $('#s_or').checked };
+  db.settings = { threshold: t, emailAlerts: db.settings.emailAlerts, orderAlerts: $('#s_or').checked };
   log('Settings update', 'Low-stock threshold'); toast('Settings saved'); render();
 }
 function csvParse(t) {
