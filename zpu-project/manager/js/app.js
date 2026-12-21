@@ -96,7 +96,7 @@ if (SBON) { // messages and live updates coming from the database
   };
 }
 const head = (title, sub, act = '') => `<div class="ph"><div><p class="eyebrow">Management portal</p><h1>${title}</h1><p class="muted">${sub}</p></div><div class="acts">${act}</div></div>`;
-const thumb = p => `<span class="th" style="background:${p.c[0]};color:${p.c[1]}">${p.brand.slice(0, 3)}</span>`;
+const thumb = p => { const c = p.c || ['#e6f6f8', '#0899b0']; return `<span class="th" style="background:${c[0]};color:${c[1]}">${esc(String(p.brand || '').slice(0, 3))}</span>`; };
  
 /* ---------- login ---------- */
 let role = 'admin';
