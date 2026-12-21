@@ -494,7 +494,7 @@ function productDetail(id) {
   const p = db.products.find(x => x.id === id); if (!p) return;
   const kv = (k, v) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`;
   panel(esc(p.name), `${p.image ? `<img src="${esc(p.image)}" alt="" style="display:block;width:100%;max-height:200px;object-fit:contain;border-radius:10px;background:#f1f5f9;margin-bottom:10px">` : ''}<p class="muted">${esc(p.sku)}</p>${kv('Brand', esc(p.brand))}${kv('Category', esc(p.cat))}${kv('Price', p.price ? peso(p.price) : 'Not set')}${kv('Stock', p.stock + ' units')}${incoming(id) ? kv('On order', incoming(id) + ' units · ' + etaText(incomingEta(id)).t) : ''}<div class="kv"><span>Status</span>${pill(stat(p), statLabel[stat(p)])}</div>${kv('Updated', ago(p.upd))}`, [
-    { l: 'Close' }, { l: 'Adjust stock', fn: () => adjustStock(id) }, ...(me.role === 'admin' ? [{ l: 'Resupply', fn: () => newPO(p.brand, id) }] : []), { l: 'Edit', c: '', fn: () => editProduct(id) },
+    { l: 'Close' }, { l: 'Edit', c: '', fn: () => editProduct(id) },
     { l: 'Delete', c: 'danger', fn: () => confirmBox(`Delete ${esc(p.name)}? This cannot be undone.`, 'Delete product', () => { db.products = db.products.filter(x => x.id !== id); log('Product deleted', p.name); toast('Product deleted'); render(); }) }]);
 }
 function editProduct(id) {
