@@ -1152,6 +1152,8 @@ const subOf = pid => { const p = pid != null ? findP("p" + pid) : null; return p
 const itemSub = it => it.parts && it.parts.length ? it.parts.length + (it.parts.length === 1 ? " part" : " parts") : subOf(it.pid);
 const subTag = s => s ? `<span class="sub-tag">${esc(s)}</span>` : "";
 document.head.insertAdjacentHTML("beforeend", `<style>.sub-tag{display:inline-block;margin:2px 0 0 6px;padding:1px 9px;border-radius:999px;background:#d3e6ea;color:var(--teal);font-size:11px;font-weight:700;white-space:nowrap;vertical-align:middle}</style>`);
+// Once every item of an order has a return (not rejected), the order stops offering "Return item": the return continues under Returns & refunds
+const returnedNote = o => { if (!SB || !o.no) return ""; const rs = sbReturns.filter(r => r.order_no === o.no && r.status !== "Rejected"); if (!rs.length || rs.reduce((n, r) => n + r.qty, 0) < o.items.reduce((n, it) => n + it.qty, 0)) return ""; return rs.some(r => r.status === "Requested") ? "Return requested" : rs.some(r => r.status === "Approved" || r.status === "Received") ? "Return approved" : "Returned"; };
 // One table of orders. Open orders get an Action column with the Cancel button (only while the order is still Pending).
 function ordersTable(list, withAction) {
   const head = `<tr><th>Order</th><th>Date</th><th>Items</th><th>Payment</th><th class="r">Total</th><th>Status</th>${withAction ? "<th>Action</th>" : ""}</tr>`;
@@ -1160,7 +1162,7 @@ function ordersTable(list, withAction) {
     const canCancel = o.status === "Pending" || o.status === "Processing";
     const act = withAction ? `<td>${SB && o.no && canCancel ? `<button type="button" class="cancel-order" data-cancel="${o.no}" data-ref="${esc(o.ref)}">Cancel order</button>`
       : SB && o.no && o.status === "Out for delivery" ? `<button type="button" class="received-order" data-received="${o.no}" data-ref="${esc(o.ref)}">Order received</button><span class="acct-small">Tap when your package arrives</span>`
-      : SB && o.no && o.status === "Completed" ? `<button type="button" class="return-order" data-return="${o.no}" data-ref="${esc(o.ref)}">Return item</button><span class="acct-small">Delivered</span>`
+      : SB && o.no && o.status === "Completed" ? (returnedNote(o) ? `<span class="acct-small" style="margin:0"><b>${returnedNote(o)}</b></span><span class="acct-small">See Returns &amp; refunds below</span>` : `<button type="button" class="return-order" data-return="${o.no}" data-ref="${esc(o.ref)}">Return item</button><span class="acct-small">Delivered</span>`)
       : `<span class="acct-small" style="margin:0">${o.status === "Completed" ? "Delivered" : ""}</span>`}</td>` : "";
     return `<tr><td><b>${esc(o.ref)}</b></td><td>${esc(o.date)}${eta ? `<span class="acct-small">Est. delivery ${esc(eta)}</span>` : ""}</td>
       <td>${o.items.map(it => `${esc(it.name)}${it.qty > 1 ? " ×" + it.qty : ""}${subTag(itemSub(it))}`).join("<br>")}<span class="acct-small">Deliver to: ${esc(o.address)}</span></td>
@@ -1218,7 +1220,7 @@ function sbConfirmPayment(d) {
   return new Promise(resolve => {
     const name = d.payment, isW = PAY_WALLETS.includes(name), isC = PAY_CARDS.includes(name), total = cartTotal(), known = !!sbWallet;
     let cbank = PAY_CARD_BANKS.includes(d.cardBank) ? d.cardBank : PAY_CARD_BANKS[0];
-    const enough = true;   // practice payments: every account has unlimited funds in every payment option
+    const enough = !known || (isW ? sbWallet.gcash : isC ? (name === "Credit Card" ? sbWallet.credit : sbWallet.debit) : sbWallet.bank) >= total;
     const phoneDigits = String(d.phone || "").replace(/\D/g, "");
     let pin = "";
     let acct = isW ? ((sbProfile && sbProfile.mobile) || phoneDigits) : "";
