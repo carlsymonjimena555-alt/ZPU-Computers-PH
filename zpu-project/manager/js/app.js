@@ -58,9 +58,9 @@ const NAV = [
   ['products', 'Products', '◈', ['admin', 'staff']],
   ['inventory', 'Inventory', '▤', ['admin', 'staff']],
   ['suppliers', 'Suppliers', '◫', ['admin']],
+  ['expenses', 'Inventory purchase', '₱', ['admin']],
   ['orders', 'Sales & orders', '▭', ['admin', 'staff']],
   ['reports', 'Reports', '▥', ['admin', 'staff']],
-  ['expenses', 'Expenses', '₱', ['admin']],
   ['users', 'Users', '☺', ['admin']],
   ['audit', 'Audit logs', '☑', ['admin']],
   ['settings', 'Settings', '⚙', ['admin']]
@@ -411,16 +411,14 @@ const VIEWS = {
  
   expenses() {
     const q = ui.q.toLowerCase();
-    const list = sorter('expenses', ui.expenses.filter(e => (!ui.expCat || e.category === ui.expCat) && (!ui.expMonth || String(e.expense_date).startsWith(ui.expMonth)) &&
+    const list = sorter('expenses', ui.expenses.filter(e => (!ui.expMonth || String(e.expense_date).startsWith(ui.expMonth)) &&
       (!q || [e.category, e.description, e.supplier_brand, e.reference].some(v => String(v || '').toLowerCase().includes(q)))));
     const total = list.reduce((s, e) => s + Number(e.amount), 0), vat = list.reduce((s, e) => s + Number(e.vat_amount), 0);
-    const cats = [...new Set([...EXPENSE_CATEGORIES, ...ui.expenses.map(e => e.category)])];
     const rows = pageOf(list);
-    return head('Expenses', 'Record business costs. Stock you receive from suppliers is added here automatically.', '<button class="btn ghost" onclick="exportExpenses()">Export CSV</button><button class="btn" onclick="addExpense()">+ Add expense</button>') + `
+    return head('Inventory purchase', 'Record business costs. Stock you receive from suppliers is added here automatically.', '<button class="btn ghost" onclick="exportExpenses()">Export CSV</button><button class="btn" onclick="addExpense()">+ Add expense</button>') + `
     <div class="card"><div class="pad"><div class="row"><div><b>Total expenses</b><small>${list.length} record${list.length === 1 ? '' : 's'} shown</small></div><div><b>${peso(total)}</b></div></div>
       <div class="row"><div><b>VAT included</b><small>Input VAT on the records shown</small></div><div><b>${peso(vat)}</b></div></div></div></div>
     <div class="card" style="margin-top:16px"><div class="tools"><input class="grow" id="eq" type="text" placeholder="Search category, description, supplier or reference" value="${esc(ui.q)}" oninput="upd('q',this.value,'#eq')">
-      <select onchange="upd('expCat',this.value)"><option value="">All categories</option>${cats.map(c => `<option ${ui.expCat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
       <input type="month" value="${ui.expMonth}" onchange="upd('expMonth',this.value)"></div>
     <table class="tbl"><tr>${sth('expenses', 'expense_date', 'Date')}${sth('expenses', 'category', 'Category')}<th>Description</th><th>Reference</th>${sth('expenses', 'amount', 'Amount')}<th>VAT</th></tr>
     ${rows.map(e => `<tr class="click" onclick="expenseDetail(${e.id})"><td>${expDate(e.expense_date)}</td><td><b>${esc(e.category)}</b>${e.supplier_brand ? `<small>${esc(e.supplier_brand)}</small>` : ''}</td><td>${esc(e.description || '')}</td><td>${esc(e.reference || '')}</td><td><b>${peso(e.amount)}</b></td><td>${Number(e.vat_amount) ? peso(e.vat_amount) : '—'}</td></tr>`).join('') || `<tr><td colspan="6"><div class="empty"><b>${ui.expensesErr ? 'Could not load expenses' : 'No expenses found'}</b>${esc(ui.expensesErr || 'Add an expense or adjust the filters.')}</div></td></tr>`}</table>${pager(list.length)}</div>`;
